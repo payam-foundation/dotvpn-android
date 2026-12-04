@@ -27,6 +27,12 @@ Needs JDK 17, Android SDK platform 37, NDK r28+ (for 16 KB page-size–aligned `
 
 Design notes: README.
 
+## CI
+
+- pull_request: `build`, `pr-title`, `dco`. tag `v*`: release.
+- Required checks (exact names; renaming one needs a ruleset edit): `build`, `pr-title`, `dco`.
+- `main` is not re-tested on push; strict up-to-date merges make the PR run authoritative.
+
 ## Flow
 
 Pull requests only, never push to `main`. PR title is a Conventional Commit, commits are signed off (`git commit -s`), merges are squash-only. Releases come from release-please. See `CONTRIBUTING.md`.

@@ -26,6 +26,12 @@ See the "Development" section of `README.md` for build and test commands. Run th
 
 `dotvpn-wire` releases first; dependants pin an exact wire tag in `go.mod` and Dependabot opens the bump PR.
 
+### CI
+
+Required checks (exact names; renaming one needs a ruleset edit): `build`, `pr-title`, `dco`.
+
+`main` is not re-tested on push, so the PR run is the only CI before a merge. Run `make vet && make test` locally first and let CI confirm it.
+
 ### Side-by-side checkouts and worktrees
 
 `go.mod` never carries a `replace`. To work on several repos at once, keep them as siblings and put an untracked `go.work` in the parent directory:
