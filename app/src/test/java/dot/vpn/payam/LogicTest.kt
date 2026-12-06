@@ -65,6 +65,10 @@ class LogicTest {
         assertEquals("community", via.viaRelayTier)
         assertEquals("r1", via.relayId)
         assertTrue(via.viaRelayActive)
+        val l4 = parseStatus("connected h2|Fast|system|r2|0|0") as VpnState.Connected
+        assertEquals("h2", l4.carrier)
+        assertEquals("r2", l4.relayId)
+        assertTrue(l4.viaRelayActive)
         val timed = parseStatus("connected h3||||1700000000000|42") as VpnState.Connected
         assertEquals(1700000000000L, timed.sinceMs)
         assertEquals(42, timed.latencyMs)
