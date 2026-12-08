@@ -25,7 +25,6 @@
     <string name="replace_account">Replace account</string>
     <string name="invite_label">Invite link</string>
     <string name="invite_placeholder">dv://</string>
-    <string name="invite_hint">Replaces the servers you have now.</string>
     <string name="invite_bad">This invite link isn\'t valid. Ask the operator for a new one.</string>
     <string name="invite_saved">Invite saved</string>
     <string name="invite_needs_relay">Could not reach the control plane from here.</string>
@@ -43,10 +42,13 @@
     <string name="servers_auto_hint">Tries each route in order.</string>
     <string name="servers_probing">Measuring routes…</string>
     <string name="servers_probe_fail">failed</string>
+    <!-- shown; probing runs silently -->
+    <string name="servers_full">Full</string>
+    <string name="servers_cooldown">Retry in %1$d s</string>
     <string name="servers_active">In use</string>
     <string name="servers_pinned">Pinned</string>
     <string name="servers_pick">Choose server</string>
-    <string name="servers_empty">No servers yet. Add an invite.</string>
+    <string name="servers_empty">No servers available</string>
     <string name="split_tunnel">Routing</string>
     <string name="split_intro_title">App routing</string>
     <string name="split_intro_body">Choose which apps go through the VPN tunnel. Everything else can stay on your normal connection.</string>
@@ -66,6 +68,11 @@
     <string name="always_on_hint">For a kill switch turn on Always-on VPN and Block connections without VPN.</string>
     <string name="always_on_status_on">On for Dot VPN</string>
     <string name="always_on_status_off">Not set for Dot VPN</string>
+    <string name="kill_switch">Kill switch</string>
+    <string name="kill_switch_hint">Turn on Always-on VPN and Block connections without VPN in system settings.</string>
+    <string name="home_tag_kill_switch">Kill switch</string>
+    <string name="home_tag_fragment">Split start</string>
+    <string name="home_tag_shaping">Padded sizes</string>
     <string name="battery_opt">Battery optimization</string>
     <string name="battery_opt_hint">Allow unrestricted background so Dot VPN stays connected.</string>
     <string name="battery_opt_hint_ok">Tap to open system settings if you need to change this.</string>
@@ -78,6 +85,14 @@
     <string name="settings_scan_gallery">From gallery</string>
     <string name="relay_already">This relay is already in your list.</string>
     <string name="qr_unrecognized">That QR code is not an account or relay invite.</string>
+    <string name="qr_paste_image">Paste image</string>
+    <string name="qr_drop_hint">Or drop a QR image here.</string>
+    <string name="qr_drop_active">Drop to scan</string>
+    <string name="update_required_title">Update required</string>
+    <string name="update_required_body">This version of Dot VPN can no longer connect. Download the latest version to continue.</string>
+    <string name="update_available">A new version is available.</string>
+    <string name="update_download">Download</string>
+    <string name="update_dismiss">Dismiss</string>
     <string name="crash_reporting">Send anonymous crash reports</string>
     <string name="crash_reporting_hint">Sent only when the app crashes. Never includes your traffic, invites, or account keys.</string>
     <string name="report_title">Report a problem</string>
@@ -144,7 +159,7 @@
     <string name="relay_label_failed">failed</string>
     <string name="relay_label_donated">donated</string>
     <string name="relay_label_private">private</string>
-    <string name="relay_paste">Add a private or community relay with its dvr:// link or id.</string>
+    <string name="relay_paste">Add a relay with its dvr:// link or id.</string>
     <string name="relay_empty">No public relays yet</string>
     <string name="relay_bad">That relay link or id is not valid.</string>
     <string name="action_add">Add</string>
@@ -178,6 +193,8 @@
     <string name="settings_dns_preset">Resolver</string>
     <string name="settings_shaping">Hide traffic sizes</string>
     <string name="settings_shaping_hint">Pads relay traffic to fixed sizes. Uses more data.</string>
+    <string name="settings_fragment">Split connection start</string>
+    <string name="settings_fragment_hint">Splits the first TLS packet to get past filters. Helps on some networks, TCP only.</string>
     <string name="settings_doh">DNS over HTTPS</string>
     <string name="settings_doh_hint">For bypass and ECH lookups only.</string>
     <string name="dns_cloudflare">Cloudflare (1.1.1.1)</string>
@@ -188,7 +205,7 @@
 
     <string name="routing_title">Bypass</string>
     <string name="routing_list_title">Bypass list</string>
-    <string name="routing_body">Skip the VPN for specific sites or networks — they use your normal connection.</string>
+    <string name="routing_body">Skip the VPN for specific sites or networks. They use your normal connection.</string>
     <string name="routing_add">Domain or address</string>
     <string name="routing_placeholder">example.com or 10.0.0.0/8</string>
     <string name="routing_empty">No bypasses yet. Everything still goes through Dot VPN.</string>

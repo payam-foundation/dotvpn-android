@@ -13,8 +13,17 @@ data class ClientSettings(
     val dnsPreset: String = "cloudflare",
     val doh: Boolean = false,
     val shaping: Boolean = true,
+    val fragment: Boolean = false,
     val directDomains: List<String> = emptyList(),
     val directCidrs: List<String> = emptyList(),
+)
+
+/** Soft/hard update verdict from Mobile.update(). */
+data class UpdateInfo(
+    val required: Boolean = false,
+    val available: Boolean = false,
+    val url: String = "",
+    val latest: String = "",
 )
 
 data class AccountInfo(
@@ -66,6 +75,8 @@ data class ServerProbe(
     val country: String = "",
     val latencyMs: Int = 0,
     val error: String = "",
+    val full: Boolean = false,
+    val cooldownMs: Int = 0,
 ) {
     val label: String get() = if (carrier.isNotEmpty()) "$name($carrier)" else name
 }
@@ -84,6 +95,7 @@ fun parseSettings(json: String): ClientSettings {
         dnsPreset = o.optString("dnsPreset", "cloudflare").ifEmpty { "cloudflare" },
         doh = o.optBoolean("doh", false),
         shaping = o.optBoolean("shaping", true),
+        fragment = o.optBoolean("fragment", false),
         directDomains = o.optJSONArray("directDomains")?.toStringList().orEmpty(),
         directCidrs = o.optJSONArray("directCidrs")?.toStringList().orEmpty(),
     )
@@ -97,6 +109,7 @@ fun settingsPatch(
     dns: String? = null,
     doh: Boolean? = null,
     shaping: Boolean? = null,
+    fragment: Boolean? = null,
     directDomains: List<String>? = null,
     directCidrs: List<String>? = null,
 ): String {
@@ -108,9 +121,22 @@ fun settingsPatch(
     if (dns != null) o.put("dns", dns)
     if (doh != null) o.put("doh", doh)
     if (shaping != null) o.put("shaping", shaping)
+    if (fragment != null) o.put("fragment", fragment)
     if (directDomains != null) o.put("directDomains", JSONArray(directDomains))
     if (directCidrs != null) o.put("directCidrs", JSONArray(directCidrs))
     return o.toString()
+}
+
+fun parseUpdate(json: String): UpdateInfo {
+    val trimmed = json.trim()
+    if (trimmed.isEmpty() || trimmed == "{}" || trimmed == "null") return UpdateInfo()
+    val o = runCatching { JSONObject(trimmed) }.getOrNull() ?: return UpdateInfo()
+    return UpdateInfo(
+        required = o.optBoolean("required"),
+        available = o.optBoolean("available"),
+        url = o.optString("url"),
+        latest = o.optString("latest"),
+    )
 }
 
 fun parseAccount(json: String): AccountInfo {
@@ -195,6 +221,8 @@ fun parseProbes(json: String): List<ServerProbe> {
                     country = o.optString("country"),
                     latencyMs = o.optInt("latencyMs"),
                     error = o.optString("error"),
+                    full = o.optBoolean("full"),
+                    cooldownMs = o.optInt("cooldownMs"),
                 ),
             )
         }

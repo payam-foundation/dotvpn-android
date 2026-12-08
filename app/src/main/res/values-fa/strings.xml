@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Dot VPN</string>
-    <string name="status_off">متصل نیست</string>
+    <string name="status_off">خاموش</string>
     <string name="status_connecting">در حال اتصال</string>
     <string name="status_switching">تعویض مسیر</string>
     <string name="status_connected">متصل</string>
@@ -25,7 +25,6 @@
     <string name="replace_account">جایگزینی حساب</string>
     <string name="invite_label">لینک دعوت</string>
     <string name="invite_placeholder">dv://</string>
-    <string name="invite_hint">سرورهای فعلی شما را جایگزین می‌کند.</string>
     <string name="invite_bad">این لینک دعوت معتبر نیست. از مدیر سرور لینک تازه بخواهید.</string>
     <string name="invite_saved">دعوت‌نامه ذخیره شد</string>
     <string name="invite_needs_relay">از اینجا به صفحه کنترل دسترسی نبود.</string>
@@ -43,10 +42,12 @@
     <string name="servers_auto_hint">هر مسیر را به ترتیب امتحان می‌کند.</string>
     <string name="servers_probing">در حال سنجش مسیرها…</string>
     <string name="servers_probe_fail">ناموفق</string>
+    <string name="servers_full">پر</string>
+    <string name="servers_cooldown">تلاش دوباره تا %1$d ثانیه</string>
     <string name="servers_active">در حال استفاده</string>
     <string name="servers_pinned">سنجاق‌شده</string>
     <string name="servers_pick">انتخاب سرور</string>
-    <string name="servers_empty">هنوز سروری نیست. یک دعوت‌نامه اضافه کنید.</string>
+    <string name="servers_empty">سروری در دسترس نیست</string>
     <string name="split_tunnel">مسیریابی</string>
     <string name="split_intro_title">مسیریابی برنامه‌ها</string>
     <string name="split_intro_body">انتخاب کنید کدام برنامه‌ها از تونل VPN عبور کنند. بقیه می‌توانند روی اتصال عادی بمانند.</string>
@@ -66,6 +67,11 @@
     <string name="always_on_hint">برای قطع‌کن اضطراری، «VPN همیشه روشن» و «مسدود کردن اتصال‌های بدون VPN» را فعال کنید.</string>
     <string name="always_on_status_on">برای Dot VPN روشن است</string>
     <string name="always_on_status_off">برای Dot VPN تنظیم نشده</string>
+    <string name="kill_switch">قطع‌کن اضطراری</string>
+    <string name="kill_switch_hint">در تنظیمات سیستم، «VPN همیشه روشن» و «مسدود کردن اتصال‌های بدون VPN» را فعال کنید.</string>
+    <string name="home_tag_kill_switch">قطع‌کن اضطراری</string>
+    <string name="home_tag_fragment">تقسیم شروع</string>
+    <string name="home_tag_shaping">اندازه ثابت</string>
     <string name="battery_opt">بهینه‌سازی باتری</string>
     <string name="battery_opt_hint">برای اینکه Dot VPN در پس‌زمینه متصل بماند، مصرف باتری را نامحدود کنید.</string>
     <string name="battery_opt_hint_ok">برای تغییر، تنظیمات سیستم را باز کنید.</string>
@@ -78,6 +84,14 @@
     <string name="settings_scan_gallery">از گالری</string>
     <string name="relay_already">این رله از قبل در فهرست شماست.</string>
     <string name="qr_unrecognized">این رمزینه دعوت‌نامه حساب یا رله نیست.</string>
+    <string name="qr_paste_image">جای‌گذاری تصویر</string>
+    <string name="qr_drop_hint">یا تصویر رمزینه را اینجا رها کنید.</string>
+    <string name="qr_drop_active">رها کنید تا اسکن شود</string>
+    <string name="update_required_title">به‌روزرسانی لازم است</string>
+    <string name="update_required_body">این نسخه از Dot VPN دیگر نمی‌تواند متصل شود. برای ادامه آخرین نسخه را دانلود کنید.</string>
+    <string name="update_available">نسخه تازه‌ای در دسترس است.</string>
+    <string name="update_download">دانلود</string>
+    <string name="update_dismiss">رد کردن</string>
     <string name="crash_reporting">ارسال گزارش ناشناس خرابی</string>
     <string name="crash_reporting_hint">فقط هنگام خرابی برنامه ارسال می‌شود. ترافیک، دعوت‌نامه یا کلید حساب را شامل نمی‌شود.</string>
     <string name="report_title">گزارش مشکل</string>
@@ -144,7 +158,7 @@
     <string name="relay_label_failed">ناموفق</string>
     <string name="relay_label_donated">اهداشده</string>
     <string name="relay_label_private">خصوصی</string>
-    <string name="relay_paste">رله خصوصی یا جامعه را با لینک یا شناسه dvr:// اضافه کنید.</string>
+    <string name="relay_paste">رله را با لینک یا شناسه dvr:// اضافه کنید.</string>
     <string name="relay_empty">هنوز رله عمومی‌ای نیست</string>
     <string name="relay_bad">این لینک یا شناسه رله معتبر نیست.</string>
     <string name="action_add">افزودن</string>
@@ -178,6 +192,8 @@
     <string name="settings_dns_preset">حل‌کننده DNS</string>
     <string name="settings_shaping">پنهان‌سازی اندازه ترافیک</string>
     <string name="settings_shaping_hint">ترافیک رله را به اندازه‌های ثابت پر می‌کند. داده بیشتری مصرف می‌شود.</string>
+    <string name="settings_fragment">تقسیم شروع اتصال</string>
+    <string name="settings_fragment_hint">اولین بسته TLS را می‌شکند تا از فیلترها عبور کند. در بعضی شبکه‌ها کمک می‌کند؛ فقط TCP.</string>
     <string name="settings_doh">DNS روی HTTPS</string>
     <string name="settings_doh_hint">فقط برای جستجوهای میان‌بر و ECH.</string>
     <string name="dns_cloudflare">Cloudflare (1.1.1.1)</string>

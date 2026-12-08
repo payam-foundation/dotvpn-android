@@ -5,9 +5,9 @@ package dot.vpn.payam
 private val invitePattern = Regex("""dv://[A-Za-z0-9_-]+""")
 private val relayPattern = Regex("""dvr://[A-Za-z0-9_-]+""")
 
-/** Collapse whitespace so messenger line-wraps still match (same as desktop). */
+/** Collapse soft line-wraps so mid-token breaks still match; keep spaces as delimiters. */
 fun stripInviteNoise(text: String?): String? =
-    text?.replace(Regex("""\s+"""), "")?.takeIf { it.isNotEmpty() }
+    text?.replace(Regex("""[\n\r]+"""), "")?.takeIf { it.isNotEmpty() }
 
 /** First dv:// invite in [text] (clipboard, QR payload, intent data), or null. */
 fun findInvite(text: String?): String? =
@@ -23,6 +23,22 @@ fun isAccountInvite(uri: String?): Boolean = findInvite(uri) != null
 /** True when [uri] is a dvr:// relay invite. */
 fun isRelayInvite(uri: String?): Boolean = findRelayInvite(uri) != null
 
+/** How a scanned or pasted payload should be routed. */
+sealed class InvitePayload {
+    data class Account(val uri: String) : InvitePayload()
+    data class Relay(val uri: String) : InvitePayload()
+    data object Unrecognized : InvitePayload()
+}
+
+/** Classify a QR/clipboard/deep-link string as account, relay, or neither. Account wins if both match. */
+fun classifyInvitePayload(raw: String?): InvitePayload {
+    val invite = findInvite(raw)
+    if (invite != null) return InvitePayload.Account(invite)
+    val relay = findRelayInvite(raw)
+    if (relay != null) return InvitePayload.Relay(relay)
+    return InvitePayload.Unrecognized
+}
+
 /**
  * Deep-link policy C: auto-apply when empty; confirm replace when already
  * configured. Relays confirm when an account is already present.
@@ -30,13 +46,9 @@ fun isRelayInvite(uri: String?): Boolean = findRelayInvite(uri) != null
 enum class DeepLinkAction { AutoApply, ConfirmReplace, ConfirmRelay, Ignore }
 
 fun deepLinkAction(uri: String?, configured: Boolean): DeepLinkAction {
-    val invite = findInvite(uri)
-    val relay = findRelayInvite(uri)
-    return when {
-        invite != null && configured -> DeepLinkAction.ConfirmReplace
-        invite != null -> DeepLinkAction.AutoApply
-        relay != null && configured -> DeepLinkAction.ConfirmRelay
-        relay != null -> DeepLinkAction.AutoApply
-        else -> DeepLinkAction.Ignore
+    return when (classifyInvitePayload(uri)) {
+        is InvitePayload.Account -> if (configured) DeepLinkAction.ConfirmReplace else DeepLinkAction.AutoApply
+        is InvitePayload.Relay -> if (configured) DeepLinkAction.ConfirmRelay else DeepLinkAction.AutoApply
+        InvitePayload.Unrecognized -> DeepLinkAction.Ignore
     }
 }

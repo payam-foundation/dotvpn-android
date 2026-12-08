@@ -74,12 +74,14 @@ internal fun AppsSettingsPanel(store: Store, onChanged: () -> Unit, modifier: Mo
     }
 
     Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(R.string.split_intro_title), style = MaterialTheme.typography.titleLarge)
-            Text(stringResource(R.string.split_intro_body), style = MaterialTheme.typography.bodyMedium, color = c.fgMuted)
-        }
-
         DotCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
+            Text(stringResource(R.string.split_intro_title), style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(R.string.split_intro_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = c.fgMuted,
+                modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+            )
             ModeOption(
                 selected = mode == SplitMode.ALL,
                 title = stringResource(R.string.split_all),
