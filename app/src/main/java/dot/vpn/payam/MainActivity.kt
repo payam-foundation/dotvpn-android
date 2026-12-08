@@ -75,6 +75,7 @@ class MainActivity : ComponentActivity() {
     private var confirmUri by mutableStateOf<String?>(null)
     private var confirmAction by mutableStateOf(DeepLinkAction.Ignore)
     private var replacing by mutableStateOf(false)
+    private var updateInfo by mutableStateOf<UpdateInfo?>(null)
     private var splashReady = false
 
     override fun attachBaseContext(newBase: Context) {
@@ -173,6 +174,21 @@ class MainActivity : ComponentActivity() {
                             onDismiss = { confirmUri = null },
                         )
                     }
+                    updateInfo?.let { info ->
+                        UpdateDialog(
+                            info = info,
+                            onDownload = {
+                                val url = info.url
+                                updateInfo = if (info.required) info else null
+                                if (url.isNotBlank()) {
+                                    runCatching {
+                                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                                    }
+                                }
+                            },
+                            onDismiss = { if (!info.required) updateInfo = null },
+                        )
+                    }
                 }
             }
         }
@@ -187,6 +203,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         checkAccount()
+        checkUpdate()
     }
 
     override fun onDestroy() {
@@ -295,6 +312,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun checkUpdate() {
+        scope.launch {
+            val info = withContext(Dispatchers.IO) {
+                runCatching { parseUpdate(Mobile.update()) }.getOrDefault(UpdateInfo())
+            }
+            if (info.required || info.available) updateInfo = info
+        }
+    }
+
     companion object {
         fun applyLang(base: Context, pref: LangPref): Context {
             val tag = when (pref) {
@@ -309,6 +335,41 @@ class MainActivity : ComponentActivity() {
             return base.createConfigurationContext(config)
         }
     }
+}
+
+@Composable
+private fun UpdateDialog(
+    info: UpdateInfo,
+    onDownload: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = { if (!info.required) onDismiss() },
+        title = {
+            Text(
+                stringResource(
+                    if (info.required) R.string.update_required_title else R.string.update_available,
+                ),
+            )
+        },
+        text = {
+            Text(
+                stringResource(
+                    if (info.required) R.string.update_required_body else R.string.update_available_body,
+                ),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onDownload) { Text(stringResource(R.string.update_download)) }
+        },
+        dismissButton = if (info.required) {
+            null
+        } else {
+            {
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.update_dismiss)) }
+            }
+        },
+    )
 }
 
 @Composable

@@ -46,14 +46,62 @@ class DotvpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         active = this
+        publishAlwaysOn()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> stop()
-            else -> connectAsync()
+            ACTION_REFRESH_ALWAYS_ON -> {
+                publishAlwaysOn()
+                // Probe only — leave a live or Failed session alone (Failed still owns UI).
+                if (state.value is VpnState.Off) stopSelf()
+            }
+            else -> {
+                // System always-on starts us without EXTRA_BY_APP (often a null intent).
+                val byApp = intent?.getBooleanExtra(EXTRA_BY_APP, false) == true
+                if (!byApp) {
+                    alwaysOnState.value = true
+                    Store(this).alwaysOnCached = true
+                }
+                connectAsync()
+            }
         }
         return START_NOT_STICKY
+    }
+
+    /**
+     * Sample [isAlwaysOn] into the flow + cache.
+     * Bare [isAlwaysOn]=false is untrusted on many OEMs, so sticky cache stays true
+     * unless Secure (or an empty Always-on package) authoritatively says we are off.
+     */
+    private fun publishAlwaysOn() {
+        val on = try {
+            isAlwaysOn
+        } catch (_: Exception) {
+            return
+        }
+        val securePkg = runCatching {
+            android.provider.Settings.Secure.getString(contentResolver, "always_on_vpn_app")
+        }.getOrNull()
+        val store = Store(this)
+        val effective = on || securePkg == packageName
+        if (effective) {
+            alwaysOnState.value = true
+            store.alwaysOnCached = true
+            return
+        }
+        // Secure present and not us (including empty) clears the sticky cache.
+        if (securePkg != null && securePkg != packageName) {
+            alwaysOnState.value = false
+            store.alwaysOnCached = false
+            return
+        }
+        if (store.alwaysOnCached == true) {
+            alwaysOnState.value = true
+            return
+        }
+        alwaysOnState.value = false
     }
 
     private fun connectAsync() {
@@ -73,6 +121,7 @@ class DotvpnService : VpnService() {
             }
             startForegroundCompat(getString(R.string.status_connecting))
             state.value = VpnState.Connecting
+            publishAlwaysOn()
             try {
                 withContext(Dispatchers.IO) {
                     Mobile.stop()
@@ -97,10 +146,13 @@ class DotvpnService : VpnService() {
                     // The system VPN (key icon, catch-all route) goes up only once
                     // the engine is connected, so other apps are not black-holed
                     // while we are still connecting.
-                    if (s is VpnState.Connected && !attached && !attachTunnel(store)) {
-                        stop()
-                        state.value = VpnState.Failed("VPN permission revoked")
-                        return@launch
+                    if (s is VpnState.Connected && !attached) {
+                        if (!attachTunnel(store)) {
+                            stop()
+                            state.value = VpnState.Failed("VPN permission revoked")
+                            return@launch
+                        }
+                        publishAlwaysOn()
                     }
                     if (s is VpnState.Connected && s != lastConnected) {
                         notify(getString(R.string.notif_connected, s.carrier))
@@ -242,6 +294,9 @@ class DotvpnService : VpnService() {
 
     companion object {
         const val ACTION_STOP = "dot.vpn.payam.STOP"
+        /** Sample [isAlwaysOn] without connecting; used after returning from system VPN settings. */
+        const val ACTION_REFRESH_ALWAYS_ON = "dot.vpn.payam.REFRESH_ALWAYS_ON"
+        private const val EXTRA_BY_APP = "dot.vpn.payam.BY_APP"
         const val MTU = 1380
         private const val CHANNEL = "vpn"
         private const val NOTIF_ID = 1
@@ -251,11 +306,48 @@ class DotvpnService : VpnService() {
         private val state = MutableStateFlow<VpnState>(VpnState.Off)
         val status: StateFlow<VpnState> get() = state
 
+        private val alwaysOnState = MutableStateFlow<Boolean?>(null)
+        /** Live Always-on flag from the VPN service (null until sampled). */
+        val alwaysOn: StateFlow<Boolean?> get() = alwaysOnState
+
         /** Protect a socket when the VPN is up; no-op (true) when it is not. */
         fun protectFd(fd: Long): Boolean = active?.protect(fd.toInt()) ?: true
 
+        /**
+         * Always-on as reported by the live VpnService instance.
+         * Null when the service is not running or the platform returns a non-positive reading
+         * (false is not trustworthy on many devices — see [publishAlwaysOn]).
+         */
+        fun alwaysOnFromService(): Boolean? {
+            val svc = active ?: return null
+            return try {
+                if (svc.isAlwaysOn) true else null
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        /** Prefer live service; otherwise start a short probe so [alwaysOn] / cache update. */
+        fun refreshAlwaysOn(ctx: Context) {
+            val live = alwaysOnFromService()
+            if (live == true) {
+                alwaysOnState.value = true
+                Store(ctx).alwaysOnCached = true
+                return
+            }
+            if (Store(ctx).alwaysOnCached == true) {
+                alwaysOnState.value = true
+                return
+            }
+            runCatching {
+                ctx.startService(Intent(ctx, DotvpnService::class.java).setAction(ACTION_REFRESH_ALWAYS_ON))
+            }
+        }
+
         fun start(ctx: Context) {
-            ctx.startForegroundService(Intent(ctx, DotvpnService::class.java))
+            ctx.startForegroundService(
+                Intent(ctx, DotvpnService::class.java).putExtra(EXTRA_BY_APP, true),
+            )
         }
 
         fun stop(ctx: Context) {

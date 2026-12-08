@@ -2,8 +2,11 @@
 
 package dot.vpn.payam.ui
 
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,9 +19,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draganddrop.DragAndDropEvent
+import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.draganddrop.mimeTypes
+import androidx.compose.ui.draganddrop.toAndroidDragEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -26,17 +34,19 @@ import dot.vpn.payam.R
 import dot.vpn.payam.findInvite
 import dot.vpn.payam.findRelayInvite
 import dot.vpn.payam.ui.theme.DotTheme
+import kotlinx.coroutines.launch
 
 /**
- * Invite entry: mono dv:// field with Paste, QR scan and gallery import, and an optional
- * dvr:// relay field when the control plane is unreachable. Scan and gallery results are
- * delivered by the host, which owns the camera and picker launchers.
+ * Invite entry: mono dv:// field with Paste (text or QR image), QR scan and gallery,
+ * optional drag-and-drop of an image file, and an optional dvr:// relay field when
+ * the control plane is unreachable. Scan and gallery results are delivered by the host.
  */
 @Composable
 fun InviteForm(
     onSubmit: (String) -> Unit,
     onScan: () -> Unit,
     onGallery: () -> Unit,
+    onQrPayload: (String?) -> Unit,
     modifier: Modifier = Modifier,
     replacing: Boolean = false,
     needsRelay: Boolean = false,
@@ -47,16 +57,47 @@ fun InviteForm(
 ) {
     val ctx = LocalContext.current
     val c = DotTheme.colors
+    val scope = rememberCoroutineScope()
     var invite by remember { mutableStateOf("") }
     var relay by remember { mutableStateOf("") }
     var relayOpen by remember { mutableStateOf(false) }
-
     fun submit() {
         val v = invite.trim()
         if (v.isNotEmpty()) onSubmit(v)
     }
 
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    fun pasteInvite() {
+        scope.launch {
+            val fromImage = readQrFromClipboard(ctx)
+            if (fromImage != null) {
+                onQrPayload(fromImage)
+                return@launch
+            }
+            clipboardText(ctx)?.let { invite = findInvite(it) ?: it.trim() }
+        }
+    }
+
+    val dropTarget = remember {
+        object : DragAndDropTarget {
+            override fun onDrop(event: DragAndDropEvent): Boolean {
+                val uri = imageUriFromDrag(event) ?: return false
+                scope.launch { onQrPayload(readQrPayload(ctx, uri)) }
+                return true
+            }
+        }
+    }
+
+    Column(
+        modifier
+            .fillMaxWidth()
+            .dragAndDropTarget(
+                shouldStartDragAndDrop = { event ->
+                    event.mimeTypes().any { it.startsWith("image/") }
+                },
+                target = dropTarget,
+            ),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         if (showCrashOptIn) {
             DotCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
                 SettingToggleRow(
@@ -79,11 +120,8 @@ fun InviteForm(
             )
             DotOutlinedButton(
                 text = stringResource(R.string.paste_invite),
-                onClick = { clipboardText(ctx)?.let { invite = findInvite(it) ?: it.trim() } },
+                onClick = ::pasteInvite,
             )
-        }
-        if (replacing) {
-            Text(stringResource(R.string.invite_hint), style = MaterialTheme.typography.bodySmall, color = c.fgMuted)
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -105,7 +143,16 @@ fun InviteForm(
                     )
                     DotOutlinedButton(
                         text = stringResource(R.string.action_paste),
-                        onClick = { clipboardText(ctx)?.let { relay = findRelayInvite(it) ?: it.trim() } },
+                        onClick = {
+                            scope.launch {
+                                val fromImage = readQrFromClipboard(ctx)
+                                if (fromImage != null) {
+                                    onQrPayload(fromImage)
+                                    return@launch
+                                }
+                                clipboardText(ctx)?.let { relay = findRelayInvite(it) ?: it.trim() }
+                            }
+                        },
                     )
                 }
                 Text(stringResource(R.string.invite_relay_hint), style = MaterialTheme.typography.bodySmall, color = c.fgMuted)
@@ -129,3 +176,12 @@ fun InviteForm(
 
 private fun clipboardText(ctx: Context): String? =
     ctx.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString()
+
+private fun imageUriFromDrag(event: DragAndDropEvent): Uri? {
+    val clip: ClipData = event.toAndroidDragEvent().clipData ?: return null
+    for (i in 0 until clip.itemCount) {
+        val uri = clip.getItemAt(i).uri ?: continue
+        return uri
+    }
+    return null
+}

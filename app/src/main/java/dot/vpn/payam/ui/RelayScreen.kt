@@ -47,6 +47,7 @@ import dot.vpn.payam.RelayInfo
 import dot.vpn.payam.Store
 import dot.vpn.payam.VpnState
 import dot.vpn.payam.catalogRelays
+import dot.vpn.payam.findRelayInvite
 import dot.vpn.payam.parseAds
 import dot.vpn.payam.parseRelays
 import dot.vpn.payam.privateRelays
@@ -71,6 +72,7 @@ fun RelayScreen(store: Store) {
     var sheet by remember { mutableStateOf<RelaySheet?>(null) }
     var draft by remember { mutableStateOf("") }
     var invalid by remember { mutableStateOf(false) }
+    var qrMsg by remember { mutableStateOf<Int?>(null) }
     var copied by remember { mutableStateOf("") }
 
     suspend fun reload() {
@@ -79,18 +81,20 @@ fun RelayScreen(store: Store) {
             ?.let { relays = it }
     }
 
-    fun add() {
-        val v = draft.trim()
+    fun add(raw: String = draft) {
+        val v = findRelayInvite(raw) ?: raw.trim()
         if (v.isEmpty()) return
         scope.launch {
             val cfg = store.config ?: return@launch
             val next = withContext(Dispatchers.IO) { runCatching { Mobile.addRelay(cfg, v) }.getOrNull() }
             if (next == null) {
                 invalid = true
+                qrMsg = R.string.relay_bad
             } else {
                 store.config = next
                 draft = ""
                 invalid = false
+                qrMsg = null
                 reload()
             }
         }
@@ -184,15 +188,20 @@ fun RelayScreen(store: Store) {
                     onValueChange = {
                         draft = it
                         invalid = false
+                        qrMsg = null
                     },
                     placeholder = "dvr://",
                     modifier = Modifier.weight(1f),
-                    onDone = ::add,
+                    onDone = { add() },
                 )
-                DotButton(stringResource(R.string.action_add), ::add, enabled = draft.isNotBlank())
+                DotOutlinedButton(stringResource(R.string.action_add), { add() }, enabled = draft.isNotBlank())
             }
-            if (invalid) {
-                Text(stringResource(R.string.relay_bad), style = MaterialTheme.typography.bodyMedium, color = c.danger)
+            if (invalid || qrMsg != null) {
+                Text(
+                    stringResource(qrMsg ?: R.string.relay_bad),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.danger,
+                )
             }
 
             DotRow(

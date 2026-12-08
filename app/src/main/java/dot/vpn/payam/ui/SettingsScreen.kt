@@ -7,7 +7,6 @@ import android.content.Intent
 import android.content.res.Resources
 import android.net.Uri
 import android.provider.Settings
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,7 +27,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -53,7 +51,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -69,9 +71,9 @@ import dot.vpn.payam.SELECTABLE_CARRIERS
 import dot.vpn.payam.Store
 import dot.vpn.payam.ThemePref
 import dot.vpn.payam.VpnState
+import dot.vpn.payam.InvitePayload
 import dot.vpn.payam.carrierEnabled
-import dot.vpn.payam.findInvite
-import dot.vpn.payam.findRelayInvite
+import dot.vpn.payam.classifyInvitePayload
 import dot.vpn.payam.parseEntries
 import dot.vpn.payam.parseEntry
 import dot.vpn.payam.parseRelays
@@ -121,7 +123,6 @@ fun SettingsScreen(
     var lang by remember { mutableStateOf(store.langPref) }
     var crashOn by remember { mutableStateOf(store.crashReporting) }
     var reportOpen by remember { mutableStateOf(false) }
-    var dnsSheet by remember { mutableStateOf(false) }
     var dnsDraft by remember { mutableStateOf("") }
     var bypassDraft by remember { mutableStateOf("") }
     var bypassQuery by remember { mutableStateOf("") }
@@ -133,13 +134,22 @@ fun SettingsScreen(
     var needNotif by remember { mutableStateOf(false) }
     val vpn by DotvpnService.status.collectAsState()
     var pending by remember { mutableStateOf(false) }
+    // After the user opens system VPN settings from Kill switch, treat Always-on as on.
+    // Platforms hide Secure.ALWAYS_ON_VPN_APP and often report isAlwaysOn=false even when
+    // the toggles are enabled; the system-started-service path covers cold starts.
+    var killSwitchSettingsOpened by remember { mutableStateOf(false) }
 
     fun refreshSystemHints() {
+        DotvpnService.refreshAlwaysOn(ctx)
+        // Returning from system VPN settings: re-sample only. Do not force sticky
+        // true — the user may have left Always-on off.
+        if (killSwitchSettingsOpened) killSwitchSettingsOpened = false
         alwaysOn = alwaysOnVpnStatus(ctx)
         batteryOk = batteryUnrestricted(ctx)
         needNotif = notificationsNeedPrompt(ctx)
     }
 
+    val alwaysOnFlow by DotvpnService.alwaysOn.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val obs = LifecycleEventObserver { _, e ->
@@ -149,6 +159,9 @@ fun SettingsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
     LaunchedEffect(Unit) { refreshSystemHints() }
+    LaunchedEffect(alwaysOnFlow, vpn) {
+        alwaysOn = alwaysOnVpnStatus(ctx)
+    }
 
     fun markPending() {
         if (vpn !is VpnState.Off) pending = true
@@ -224,13 +237,10 @@ fun SettingsScreen(
 
     suspend fun handleQr(raw: String?) {
         bypassMsg = null
-        val text = raw?.trim().orEmpty()
-        if (text.isEmpty()) return
-        val invite = findInvite(text)
-        val relay = findRelayInvite(text)
-        when {
-            invite != null -> onInvite(text)
-            relay != null -> {
+        when (val payload = classifyInvitePayload(raw)) {
+            is InvitePayload.Account -> onInvite(payload.uri)
+            is InvitePayload.Relay -> {
+                val relay = payload.uri
                 val cfg = store.config
                 val existing = if (cfg != null) {
                     withContext(Dispatchers.IO) {
@@ -247,7 +257,7 @@ fun SettingsScreen(
                     onRelay(relay)
                 }
             }
-            else -> bypassMsg = R.string.qr_unrecognized
+            InvitePayload.Unrecognized -> if (!raw.isNullOrBlank()) bypassMsg = R.string.qr_unrecognized
         }
     }
 
@@ -262,12 +272,6 @@ fun SettingsScreen(
             ?.let { settings = it }
     }
     LaunchedEffect(settings.dns) { dnsDraft = settings.dns }
-
-    DisposableEffect(dnsSheet) {
-        if (dnsSheet) onOverlayBack { dnsSheet = false } else onOverlayBack(null)
-        onDispose { onOverlayBack(null) }
-    }
-    BackHandler(enabled = dnsSheet) { dnsSheet = false }
 
     val bypassEntries = settings.directDomains + settings.directCidrs
     val filteredBypass = remember(bypassEntries, bypassQuery) {
@@ -407,20 +411,28 @@ fun SettingsScreen(
                             }
                         }
 
-                        val alwaysHint = when (alwaysOn) {
+                        val killStatus = when (alwaysOn) {
                             true -> stringResource(R.string.always_on_status_on)
                             false -> stringResource(R.string.always_on_status_off)
-                            null -> stringResource(R.string.always_on_hint)
+                            null -> null
                         }
-                        LinkRow(stringResource(R.string.always_on), alwaysHint) {
+                        LinkRow(
+                            title = stringResource(R.string.kill_switch),
+                            status = killStatus,
+                            hint = stringResource(R.string.kill_switch_hint),
+                        ) {
+                            killSwitchSettingsOpened = true
                             open(ctx, Intent(Settings.ACTION_VPN_SETTINGS))
                         }
-                        val batteryHint = stringResource(
-                            if (batteryOk) R.string.battery_opt_status_ok else R.string.battery_opt_status_restricted,
-                        ) + " — " + stringResource(
-                            if (batteryOk) R.string.battery_opt_hint_ok else R.string.battery_opt_hint,
-                        )
-                        LinkRow(stringResource(R.string.battery_opt), batteryHint) {
+                        LinkRow(
+                            title = stringResource(R.string.battery_opt),
+                            status = stringResource(
+                                if (batteryOk) R.string.battery_opt_status_ok else R.string.battery_opt_status_restricted,
+                            ),
+                            hint = stringResource(
+                                if (batteryOk) R.string.battery_opt_hint_ok else R.string.battery_opt_hint,
+                            ),
+                        ) {
                             // Request dialog only helps when still restricted; once unrestricted
                             // it no-ops, so open the system list so the user can turn it back on.
                             if (batteryOk) {
@@ -471,6 +483,17 @@ fun SettingsScreen(
                                 },
                             )
                         }
+                        DotCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
+                            SettingToggleRow(
+                                title = stringResource(R.string.settings_fragment),
+                                hint = stringResource(R.string.settings_fragment_hint),
+                                checked = settings.fragment,
+                                onCheckedChange = {
+                                    settings = settings.copy(fragment = it)
+                                    persist(settingsPatch(fragment = it))
+                                },
+                            )
+                        }
                         DotCard {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -502,20 +525,46 @@ fun SettingsScreen(
                     }
 
                     SettingsTab.Dns -> {
-                        LinkRow(stringResource(R.string.settings_dns_preset), dnsLabel(settings.dnsPreset)) { dnsSheet = true }
-                        if (settings.dnsPreset == "custom") {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                DotField(
-                                    value = dnsDraft,
-                                    onValueChange = { dnsDraft = it },
-                                    placeholder = stringResource(R.string.dns_custom_hint),
-                                    modifier = Modifier.weight(1f),
-                                    onDone = ::applyDns,
-                                )
-                                DotOutlinedButton(stringResource(R.string.done), ::applyDns, enabled = dnsDraft.isNotBlank())
-                            }
-                        }
                         DotCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
+                            Text(stringResource(R.string.settings_dns_preset), style = MaterialTheme.typography.bodyLarge)
+                            DotDropdown(
+                                value = dnsLabel(settings.dnsPreset),
+                                options = DNS_PRESETS.map { p ->
+                                    dnsLabel(p) to {
+                                        val custom = if (p == "custom") dnsDraft.ifBlank { settings.dns } else null
+                                        settings = settings.copy(dnsPreset = p)
+                                        persist(settingsPatch(dnsPreset = p, dns = custom))
+                                    }
+                                },
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                            if (settings.dnsPreset == "custom") {
+                                Row(
+                                    Modifier
+                                        .padding(top = 12.dp)
+                                        .fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    DotField(
+                                        value = dnsDraft,
+                                        onValueChange = { dnsDraft = it },
+                                        placeholder = stringResource(R.string.dns_custom_hint),
+                                        modifier = Modifier.weight(1f),
+                                        onDone = ::applyDns,
+                                    )
+                                    DotOutlinedButton(
+                                        stringResource(R.string.done),
+                                        ::applyDns,
+                                        enabled = dnsDraft.isNotBlank(),
+                                    )
+                                }
+                            }
+                            DividerLine(
+                                Modifier.padding(
+                                    top = if (settings.dnsPreset == "custom") 28.dp else 12.dp,
+                                ),
+                            )
                             SettingToggleRow(
                                 title = stringResource(R.string.settings_doh),
                                 hint = stringResource(R.string.settings_doh_hint),
@@ -529,8 +578,14 @@ fun SettingsScreen(
                     }
 
                     SettingsTab.Bypass -> {
-                        Text(stringResource(R.string.routing_body), style = MaterialTheme.typography.bodyMedium, color = c.fgMuted)
                         DotCard {
+                            Text(stringResource(R.string.routing_title), style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                stringResource(R.string.routing_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.fgMuted,
+                                modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+                            )
                             Text(stringResource(R.string.routing_add), style = MaterialTheme.typography.labelLarge)
                             DotField(
                                 value = bypassDraft,
@@ -658,32 +713,35 @@ fun SettingsScreen(
         )
     }
 
-    if (dnsSheet) {
-        DotSheet(title = stringResource(R.string.settings_dns_preset), onDismiss = { dnsSheet = false }) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DNS_PRESETS.forEach { p ->
-                    DotRow(onClick = {
-                        dnsSheet = false
-                        val custom = if (p == "custom") dnsDraft.ifBlank { settings.dns } else null
-                        settings = settings.copy(dnsPreset = p)
-                        persist(settingsPatch(dnsPreset = p, dns = custom))
-                    }) {
-                        RadioButton(selected = settings.dnsPreset == p, onClick = null)
-                        Text(dnsLabel(p), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    }
-                }
-            }
-        }
-    }
 }
 
 @Composable
-private fun LinkRow(title: String, hint: String?, onClick: () -> Unit) {
+internal fun LinkRow(
+    title: String,
+    hint: String? = null,
+    status: String? = null,
+    onClick: () -> Unit,
+) {
     DotRow(onClick = onClick) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            if (hint != null) {
-                Text(hint, style = MaterialTheme.typography.bodySmall, color = DotTheme.colors.fgMuted)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                buildAnnotatedString {
+                    append(title)
+                    if (status != null) {
+                        append(": ")
+                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = DotTheme.colors.fg)) {
+                            append(status)
+                        }
+                    }
+                },
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            if (!hint.isNullOrEmpty()) {
+                Text(
+                    hint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = DotTheme.colors.fgMuted,
+                )
             }
         }
         DotChevron()

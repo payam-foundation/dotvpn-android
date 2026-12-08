@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -58,7 +57,6 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +65,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dot.vpn.payam.ui.theme.Geist
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -77,10 +78,11 @@ import dot.vpn.payam.App
 import dot.vpn.payam.ClientSettings
 import dot.vpn.payam.DotvpnService
 import dot.vpn.payam.R
+import dot.vpn.payam.InvitePayload
 import dot.vpn.payam.ServerProbe
+import dot.vpn.payam.classifyInvitePayload
 import dot.vpn.payam.Store
 import dot.vpn.payam.VpnState
-import dot.vpn.payam.findInvite
 import dot.vpn.payam.formatUptime
 import dot.vpn.payam.groupNodes
 import dot.vpn.payam.parseAds
@@ -134,6 +136,27 @@ fun HomeScreen(
     var ip by remember { mutableStateOf<String?>(null) }
     var ipChecking by remember { mutableStateOf(false) }
     var directIp by remember { mutableStateOf<String?>(null) }
+    // Kill switch on Android = system Always-on VPN (sampled via VpnService.isAlwaysOn).
+    val alwaysOnFlow by DotvpnService.alwaysOn.collectAsState()
+    var killSwitchOn by remember { mutableStateOf(false) }
+
+    fun refreshKillSwitch() {
+        DotvpnService.refreshAlwaysOn(ctx)
+        killSwitchOn = alwaysOnVpnStatus(ctx) == true
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_RESUME) refreshKillSwitch()
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        refreshKillSwitch()
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+    LaunchedEffect(state, alwaysOnFlow) {
+        killSwitchOn = alwaysOnVpnStatus(ctx) == true
+    }
 
     DisposableEffect(picker) {
         if (picker) onOverlayBack { picker = false } else onOverlayBack(null)
@@ -141,12 +164,19 @@ fun HomeScreen(
     }
     BackHandler(enabled = picker) { picker = false }
 
-    fun deliver(text: String?) {
-        if (findInvite(text) == null) {
-            localMessage = R.string.invite_bad
-        } else {
-            localMessage = null
-            onInvite(text)
+    fun deliver(text: String?, fromQr: Boolean = false) {
+        when (val payload = classifyInvitePayload(text)) {
+            is InvitePayload.Account -> {
+                localMessage = null
+                onInvite(payload.uri)
+            }
+            is InvitePayload.Relay -> {
+                localMessage = null
+                onRelay(payload.uri)
+            }
+            InvitePayload.Unrecognized -> {
+                localMessage = if (fromQr) R.string.qr_unrecognized else R.string.invite_bad
+            }
         }
     }
 
@@ -191,7 +221,7 @@ fun HomeScreen(
         connect(ctx, vpnPermission::launch)
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) scope.launch { deliver(readQrPayload(ctx, uri)) }
+        if (uri != null) scope.launch { deliver(readQrPayload(ctx, uri), fromQr = true) }
     }
 
     val toggle = {
@@ -284,11 +314,13 @@ fun HomeScreen(
                 }
                 shownMessage?.let { MessageLine(it) }
                 InviteForm(
-                    onSubmit = ::deliver,
+                    onSubmit = { deliver(it, fromQr = false) },
                     onScan = {
-                        GmsBarcodeScanning.getClient(ctx).startScan().addOnSuccessListener { deliver(it.rawValue) }
+                        GmsBarcodeScanning.getClient(ctx).startScan()
+                            .addOnSuccessListener { deliver(it.rawValue, fromQr = true) }
                     },
                     onGallery = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    onQrPayload = { deliver(it, fromQr = true) },
                     replacing = replacing,
                     needsRelay = needsRelay && !replacing,
                     onRelaySubmit = onRelay,
@@ -337,16 +369,29 @@ fun HomeScreen(
 
                 PowerOrb(state, toggle)
 
+                val featureTags = buildList {
+                    if (killSwitchOn) add(stringResource(R.string.home_tag_kill_switch))
+                    if (settings.fragment) add(stringResource(R.string.home_tag_fragment))
+                    if (settings.shaping) add(stringResource(R.string.home_tag_shaping))
+                }
+                if (featureTags.isNotEmpty()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    ) {
+                        featureTags.forEach { StatusPill(it, PillTone.Neutral) }
+                    }
+                }
+
                 IpBlock(
                     address = when {
                         state is VpnState.Connecting || ipChecking -> stringResource(R.string.home_ip_checking)
                         ip != null -> ip.orEmpty()
                         else -> "-"
                     },
+                    // Safe/Unsafe only. While connecting the status line already says checking.
                     badge = when {
-                        state is VpnState.Connecting || ipChecking ->
-                            stringResource(R.string.home_ip_checking_badge) to PillTone.Warn
-                        ip == null -> null
+                        state is VpnState.Connecting || ipChecking || ip == null -> null
                         connected != null && ip != directIp -> stringResource(R.string.home_ip_safe) to PillTone.Safe
                         else -> stringResource(R.string.home_ip_unsafe) to PillTone.Danger
                     },
@@ -408,54 +453,48 @@ fun HomeScreen(
 
     if (picker) {
         DotSheet(title = stringResource(R.string.servers_pick), onDismiss = { picker = false }) {
-            if (probing) {
-                Text(
-                    stringResource(R.string.servers_probing),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = c.fgMuted,
-                    modifier = Modifier.padding(bottom = 8.dp),
-                )
-            }
             Column(
                 Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                ServerOption(
-                    selected = settings.pin.isEmpty(),
-                    onClick = { pin("") },
-                    mark = { AutoMark() },
-                    title = stringResource(R.string.servers_auto),
-                    subtitle = stringResource(R.string.servers_auto_hint),
-                    trailing = {},
-                )
-                nodes.forEach { n ->
-                    val active = connected != null && probes.any { it.id in n.ids && it.carrier == connected.carrier }
-                    ServerOption(
-                        selected = settings.pin in n.ids,
-                        onClick = { pin(n.id) },
-                        mark = { Flag(n.country) },
-                        title = isolate(n.name),
-                        subtitle = if (active) stringResource(R.string.servers_active) else n.country.takeIf { it.isNotEmpty() },
-                        trailing = {
-                            when {
-                                n.latencyMs > 0 -> Text(
-                                    "${n.latencyMs} ms",
-                                    style = DotType.mono.copy(fontSize = 12.sp),
-                                    color = c.fgMuted,
-                                )
-                                probes.any { it.id in n.ids && it.error.isNotBlank() } ->
-                                    StatusPill(stringResource(R.string.servers_probe_fail), PillTone.Bad)
-                            }
-                        },
-                    )
-                }
                 if (nodes.isEmpty() && !probing) {
-                    Text(
-                        stringResource(R.string.servers_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = c.fgMuted,
-                        modifier = Modifier.padding(vertical = 12.dp),
+                    EmptyPanel(title = stringResource(R.string.servers_empty), icon = R.drawable.ic_relay)
+                } else {
+                    ServerOption(
+                        selected = settings.pin.isEmpty(),
+                        onClick = { pin("") },
+                        mark = { AutoMark() },
+                        title = stringResource(R.string.servers_auto),
+                        subtitle = stringResource(R.string.servers_auto_hint),
+                        trailing = {},
                     )
+                    nodes.forEach { n ->
+                        val active = connected != null && probes.any { it.id in n.ids && it.carrier == connected.carrier }
+                        ServerOption(
+                            selected = settings.pin in n.ids,
+                            onClick = { pin(n.id) },
+                            mark = { Flag(n.country) },
+                            title = isolate(n.name),
+                            subtitle = if (active) stringResource(R.string.servers_active) else n.country.takeIf { it.isNotEmpty() },
+                            trailing = {
+                                when {
+                                    n.full -> StatusPill(stringResource(R.string.servers_full), PillTone.Bad)
+                                    n.cooldownMs > 0 -> Text(
+                                        stringResource(R.string.servers_cooldown, (n.cooldownMs + 999) / 1000),
+                                        style = DotType.mono.copy(fontSize = 12.sp),
+                                        color = c.fgMuted,
+                                    )
+                                    n.latencyMs > 0 -> Text(
+                                        "${n.latencyMs} ms",
+                                        style = DotType.mono.copy(fontSize = 12.sp),
+                                        color = c.fgMuted,
+                                    )
+                                    probes.any { it.id in n.ids && it.error.isNotBlank() } ->
+                                        StatusPill(stringResource(R.string.servers_probe_fail), PillTone.Bad)
+                                }
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -465,7 +504,8 @@ fun HomeScreen(
 @Composable
 private fun MessageLine(message: Int) {
     val c = DotTheme.colors
-    val bad = message == R.string.invite_bad || message == R.string.invite_revoked || message == R.string.relay_bad
+    val bad = message == R.string.invite_bad || message == R.string.invite_revoked ||
+        message == R.string.relay_bad || message == R.string.qr_unrecognized
     Text(
         stringResource(message),
         style = MaterialTheme.typography.bodyMedium,
@@ -493,7 +533,12 @@ private fun BrandLockup(hop: HopState, statusLabel: String, statusColor: Color? 
                 letterSpacing = (-0.03).em,
             )
         }
-        Text(statusLabel, style = MaterialTheme.typography.headlineSmall, color = tone)
+        Text(
+            statusLabel,
+            style = MaterialTheme.typography.titleMedium,
+            color = tone,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 
@@ -559,53 +604,52 @@ private fun PowerOrb(state: VpnState, onClick: () -> Unit) {
     val density = LocalDensity.current
     val radiusPx = with(density) { 80.dp.toPx() }
 
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Box(Modifier.size(172.dp), contentAlignment = Alignment.Center) {
-            if (busy && !reduceMotion) {
-                Box(
-                    Modifier
-                        .size(172.dp)
-                        .scale(pulse)
-                        .border(1.dp, c.fg.copy(alpha = 0.35f), CircleShape),
-                )
-                listOf(
-                    Triple(0f, 8.dp, 1f),
-                    Triple(120f, 6.dp, 0.72f),
-                    Triple(240f, 5.dp, 0.4f),
-                ).forEach { (start, size, alpha) ->
-                    val rad = Math.toRadians((angle + start).toDouble())
-                    Box(
-                        Modifier
-                            .offset {
-                                IntOffset(
-                                    (cos(rad) * radiusPx).roundToInt(),
-                                    (sin(rad) * radiusPx).roundToInt(),
-                                )
-                            }
-                            .size(size)
-                            .clip(CircleShape)
-                            .background(c.fg.copy(alpha = alpha)),
-                    )
-                }
-            }
+    Box(Modifier.size(172.dp), contentAlignment = Alignment.Center) {
+        if (busy && !reduceMotion) {
             Box(
                 Modifier
-                    .size(148.dp)
-                    .clip(CircleShape)
-                    .background(bg)
-                    .then(if (state is VpnState.Failed) Modifier.border(3.dp, c.danger, CircleShape) else Modifier)
-                    .clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painterResource(R.drawable.ic_power),
-                    contentDescription = label,
-                    modifier = Modifier.size(56.dp),
-                    tint = fg,
+                    .size(172.dp)
+                    .scale(pulse)
+                    .border(1.dp, c.fg.copy(alpha = 0.35f), CircleShape),
+            )
+            listOf(
+                Triple(0f, 8.dp, 1f),
+                Triple(120f, 6.dp, 0.72f),
+                Triple(240f, 5.dp, 0.4f),
+            ).forEach { (start, size, alpha) ->
+                val rad = Math.toRadians((angle + start).toDouble())
+                Box(
+                    Modifier
+                        .offset {
+                            IntOffset(
+                                (cos(rad) * radiusPx).roundToInt(),
+                                (sin(rad) * radiusPx).roundToInt(),
+                            )
+                        }
+                        .size(size)
+                        .clip(CircleShape)
+                        .background(c.fg.copy(alpha = alpha)),
                 )
             }
         }
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = c.fgMuted)
+        Box(
+            Modifier
+                .size(148.dp)
+                .clip(CircleShape)
+                .background(bg)
+                .then(if (state is VpnState.Failed) Modifier.border(3.dp, c.danger, CircleShape) else Modifier)
+                .clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.titleMedium,
+                color = fg,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 12.dp),
+            )
+        }
     }
 }
 

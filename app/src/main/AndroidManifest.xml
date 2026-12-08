@@ -67,9 +67,11 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- exported=true: system Always-on / lockdown must be able to start this service.
+             BIND_VPN_SERVICE still restricts who can bind. -->
         <service
             android:name=".DotvpnService"
-            android:exported="false"
+            android:exported="true"
             android:foregroundServiceType="systemExempted"
             android:permission="android.permission.BIND_VPN_SERVICE">
             <intent-filter>

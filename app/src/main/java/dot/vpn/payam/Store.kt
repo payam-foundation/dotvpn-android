@@ -79,6 +79,19 @@ class Store(private val ctx: Context) {
             else prefs.edit().putString("account_cache", v).apply()
         }
 
+    /**
+     * Last Always-on VPN flag reported by our VpnService.
+     * Secure settings are not readable to third-party apps on modern Android,
+     * so we cache what [android.net.VpnService.isAlwaysOn] told us.
+     * Null = never sampled.
+     */
+    var alwaysOnCached: Boolean?
+        get() = if (prefs.contains("always_on")) prefs.getBoolean("always_on", false) else null
+        set(v) {
+            if (v == null) prefs.edit().remove("always_on").apply()
+            else prefs.edit().putBoolean("always_on", v).apply()
+        }
+
     /** Directory for state.json and the server list cache. */
     val dataDir: String get() = ctx.filesDir.absolutePath
 }

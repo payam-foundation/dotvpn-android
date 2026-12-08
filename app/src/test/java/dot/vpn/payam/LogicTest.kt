@@ -30,6 +30,14 @@ class LogicTest {
     }
 
     @Test
+    fun classifiesInvitePayload() {
+        assertEquals(InvitePayload.Account("dv://abc"), classifyInvitePayload("see dv://abc now"))
+        assertEquals(InvitePayload.Relay("dvr://r1"), classifyInvitePayload("dvr://r1"))
+        assertEquals(InvitePayload.Unrecognized, classifyInvitePayload("nope"))
+        assertTrue(classifyInvitePayload("dv://a dvr://b") is InvitePayload.Account)
+    }
+
+    @Test
     fun parsesBypassEntries() {
         val r = parseEntries("example.com\n10.0.0.0/8, bad!!; bank.ir")
         assertEquals(3, r.ok.size)
@@ -134,13 +142,23 @@ class LogicTest {
     @Test
     fun parsesServerProbes() {
         val rows = parseProbes(
-            """[{"id":"a","name":"n1","carrier":"h2","country":"DE","latencyMs":42,"error":""},{"id":"b","name":"n1","carrier":"cdnws","latencyMs":0,"error":"timeout"}]""",
+            """[{"id":"a","name":"n1","carrier":"h2","country":"DE","latencyMs":42,"error":"","full":true,"cooldownMs":5000},{"id":"b","name":"n1","carrier":"cdnws","latencyMs":0,"error":"timeout"}]""",
         )
         assertEquals("n1(h2)", rows[0].label)
         assertEquals(42, rows[0].latencyMs)
         assertEquals("DE", rows[0].country)
+        assertTrue(rows[0].full)
+        assertEquals(5000, rows[0].cooldownMs)
         assertEquals("", rows[1].country)
         assertEquals("timeout", rows[1].error)
+    }
+
+    @Test
+    fun parsesUpdateVerdict() {
+        val hard = parseUpdate("""{"required":true,"available":false,"url":"https://x","latest":"9.0.0"}""")
+        assertTrue(hard.required)
+        assertEquals("https://x", hard.url)
+        assertFalse(parseUpdate("{}").available)
     }
 
     @Test
@@ -166,6 +184,20 @@ class LogicTest {
         assertEquals(42, g[0].latencyMs)
         assertEquals("a", g[0].id)
         assertEquals("Istanbul", g[1].name)
+    }
+
+    @Test
+    fun prefersNonFullCarrierAsPinTarget() {
+        val g = groupNodes(
+            listOf(
+                ServerProbe(id = "full", name = "Frankfurt", carrier = "h3", country = "DE", latencyMs = 20, full = true),
+                ServerProbe(id = "split", name = "Frankfurt", carrier = "cdnws", country = "DE", latencyMs = 80, full = false),
+            ),
+        )
+        assertEquals(1, g.size)
+        assertEquals("split", g[0].id)
+        assertEquals(80, g[0].latencyMs)
+        assertFalse(g[0].full)
     }
 
     @Test

@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
@@ -71,10 +72,11 @@ internal fun DotField(
                 Box(
                     Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .border(1.dp, c.border, DotRadius)
                         .clip(DotRadius)
-                        .background(c.surface)
-                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                        .background(c.surface2)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
                 ) {
                     if (value.isEmpty()) Text(placeholder, style = DotType.mono, color = c.fgMuted)
@@ -117,10 +119,11 @@ internal fun DotTextField(
             Box(
                 Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .border(1.dp, c.border, DotRadius)
                     .clip(DotRadius)
-                    .background(c.surface)
-                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                    .background(c.surface2)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
             ) {
                 if (value.isEmpty()) {
@@ -153,10 +156,10 @@ internal fun DotButton(
 ) {
     Button(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 52.dp),
+        modifier = modifier.height(48.dp),
         enabled = enabled,
         shape = DotRadius,
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
     ) {
         Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -172,12 +175,12 @@ internal fun DotOutlinedButton(
     val c = DotTheme.colors
     OutlinedButton(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 52.dp),
+        modifier = modifier.height(48.dp),
         enabled = enabled,
         shape = DotRadius,
         border = BorderStroke(1.dp, c.border),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = c.fg),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
     ) {
         Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
