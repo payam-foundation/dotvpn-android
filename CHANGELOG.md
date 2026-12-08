@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/payam-foundation/dotvpn-android/compare/v0.6.0...v0.7.0) (2026-12-08)
+
+
+### Features
+
+* **android:** sync home badges, DNS, and settings with desktop ([#43](https://github.com/payam-foundation/dotvpn-android/issues/43)) ([3549c34](https://github.com/payam-foundation/dotvpn-android/commit/3549c34f11636f2f1b7daa55a592cc66cbbde1b9))
+
 ## [0.6.0](https://github.com/payam-foundation/dotvpn-android/compare/v0.5.0...v0.6.0) (2026-12-08)
 
 
