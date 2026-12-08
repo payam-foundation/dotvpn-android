@@ -14,6 +14,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # Pin gomobile so release and PR builds use the same binder (bump deliberately).
+  GOMOBILE_VERSION: v0.0.0-20261202152028-1141fba19917
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -22,24 +26,37 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The Go client lives in a sibling repo; CI checks it out next to this one.
+      - name: read client pin
+        id: client
+        run: |
+          ref=$(tr -d '[:space:]' < .client-ref)
+          if [ -z "$ref" ]; then
+            echo "::error::.client-ref is empty"
+            exit 1
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+      # Shared Go engine (desktop + mobile). Ref comes from .client-ref, not floating main.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: payam-foundation/dotvpn-client
+          ref: ${{ steps.client.outputs.ref }}
           path: dotvpn-client
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: dotvpn-client/go.mod
+          cache-dependency-path: |
+            dotvpn-client/go.sum
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: ""
       - run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "ndk;28.2.13676358"
-      - run: go install golang.org/x/mobile/cmd/gomobile@latest && gomobile init
+      - run: go install "golang.org/x/mobile/cmd/gomobile@${GOMOBILE_VERSION}" && gomobile init
       - name: go side
         run: |
           make vet CLIENT=$GITHUB_WORKSPACE/dotvpn-client
@@ -62,23 +79,36 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: read client pin
+        id: client
+        run: |
+          ref=$(tr -d '[:space:]' < .client-ref)
+          if [ -z "$ref" ]; then
+            echo "::error::.client-ref is empty"
+            exit 1
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: payam-foundation/dotvpn-client
+          ref: ${{ steps.client.outputs.ref }}
           path: dotvpn-client
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: dotvpn-client/go.mod
+          cache-dependency-path: |
+            dotvpn-client/go.sum
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: ""
       - run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "ndk;28.2.13676358"
-      - run: go install golang.org/x/mobile/cmd/gomobile@latest && gomobile init
+      - run: go install "golang.org/x/mobile/cmd/gomobile@${GOMOBILE_VERSION}" && gomobile init
       - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
       # Keystore comes from a secret and lives only in the runner's temp dir.
       # Without it the build still succeeds, debug-signed, so forks and fresh

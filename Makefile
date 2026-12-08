@@ -1,5 +1,6 @@
 # Needs: Go (same version as ../dotvpn-client/go.mod), gomobile, JDK 17,
 # ANDROID_HOME with platform 37 + build-tools, ANDROID_NDK_HOME (r28+ preferred; r27+ ok).
+# CI checks out payam-foundation/dotvpn-client at the ref in .client-ref (not floating main).
 CLIENT ?= ../dotvpn-client
 AAR    := app/libs/dotvpn.aar
 # 16 KB ELF LOAD alignment for Android 15+ devices. Safe on older 4 KB devices too.

@@ -26,6 +26,14 @@ See the "Development" section of `README.md` for build and test commands. Run th
 
 `dotvpn-wire` releases first; dependants pin an exact wire tag in `go.mod` and Dependabot opens the bump PR.
 
+## Release notes
+
+Feature and fix PRs must include a `## Release notes` section (or `none`).
+When release-please opens `chore(main): release X.Y.Z`, edit `CHANGELOG.md` on
+that PR before merge: rewrite squash titles into clear Added/Changed/Fixed
+bullets and Upgrade notes (Stalwart-style). Do not hand-create tags; do not
+open many parallel micro-PRs on the same files just to inflate the changelog.
+
 ### CI
 
 Required checks (exact names; renaming one needs a ruleset edit): `build`, `pr-title`, `dco`.
@@ -48,6 +56,23 @@ git worktree remove ../.worktrees/<repo>/<slug>   # after the PR merges
 ```
 
 Inside a worktree the parent `go.work` does not list it, so run Go there with `GOWORK=off` (the pinned wire tag) or create a task-local `go.work` listing the worktrees you need.
+
+## Cross-repo release order
+
+When shared APIs move, release in this order and wait for each tag before bumping consumers:
+
+1. `dotvpn-wire` (protocol)
+2. `dotvpn-client` (shared engine for desktop and mobile)
+3. `dotvpn-relay` / `dotvpn-node` / `dotvpn-admin` as needed
+4. `dotvpn-android` (after bumping `.client-ref` to the client tag)
+5. `dotvpn-web` when it depends on new hub APIs
+
+`dotvpn-worker` and `dotvpn-dnstest` are independent. `dotvpn-lab` tracks stack pins after the above. Do not open many parallel micro-PRs on the same files to inflate changelogs.
+
+
+## Client pin (gomobile)
+
+CI builds the Go mobile AAR from `payam-foundation/dotvpn-client` at the ref in `.client-ref` (a tag such as `v0.8.0` or a full SHA). Update `.client-ref` in the same PR that needs a newer client API, and only after that client tag exists on `main`. Do not leave Android CI floating on client `main` for releases.
 
 ## Licence of contributions
 
