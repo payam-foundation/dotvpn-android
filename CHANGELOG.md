@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/payam-foundation/dotvpn-android/compare/v0.5.0...v0.6.0) (2026-12-08)
+
+
+### Features
+
+* **android:** settings, swipe delete, and nav chrome polish ([#39](https://github.com/payam-foundation/dotvpn-android/issues/39)) ([0e5b461](https://github.com/payam-foundation/dotvpn-android/commit/0e5b461a6f9c74b0b37cddba62c28f77c44d4f34))
+
 ## [0.5.0](https://github.com/payam-foundation/dotvpn-android/compare/v0.4.0...v0.5.0) (2026-11-15)
 
 
