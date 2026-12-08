@@ -67,7 +67,11 @@ internal suspend fun readQrFromClipboard(ctx: Context): String? = withContext(Di
 /** Load a bitmap from a content/file URI for QR decode. */
 internal fun loadBitmap(ctx: Context, uri: Uri): Bitmap? = try {
     if (Build.VERSION.SDK_INT >= 28) {
-        ImageDecoder.decodeBitmap(ImageDecoder.createSource(ctx.contentResolver, uri))
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(ctx.contentResolver, uri)) { decoder, _, _ ->
+            // ML Kit rejects HARDWARE bitmaps; force a software copy.
+            decoder.isMutableRequired = true
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }
     } else {
         @Suppress("DEPRECATION")
         MediaStore.Images.Media.getBitmap(ctx.contentResolver, uri)

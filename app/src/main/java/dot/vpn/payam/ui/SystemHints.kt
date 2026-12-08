@@ -36,8 +36,9 @@ fun alwaysOnVpnStatus(ctx: Context): Boolean? {
         return fromSecure
     }
 
+    // Empty string is authoritative "no Always-on VPN" (API 33+); do not skip it.
     val fromVm = vpnManagerPackage(ctx)
-    if (!fromVm.isNullOrEmpty()) {
+    if (fromVm != null) {
         val on = fromVm == ctx.packageName
         Store(ctx).alwaysOnCached = on
         return on
@@ -55,17 +56,6 @@ private fun vpnManagerPackage(ctx: Context): String? {
         val vm = ctx.getSystemService(VpnManager::class.java) ?: return null
         val m = vm.javaClass.getMethod("getAlwaysOnVpnPackage")
         (m.invoke(vm) as? String).orEmpty()
-    } catch (_: Exception) {
-        null
-    }
-}
-
-private fun vpnManagerLockdown(ctx: Context): Boolean? {
-    if (Build.VERSION.SDK_INT < 33) return null
-    return try {
-        val vm = ctx.getSystemService(VpnManager::class.java) ?: return null
-        val m = vm.javaClass.getMethod("isAlwaysOnVpnLockdownEnabled")
-        m.invoke(vm) as? Boolean
     } catch (_: Exception) {
         null
     }
@@ -97,17 +87,6 @@ private fun readSecureString(ctx: Context, key: String): String? {
         m.invoke(null, ctx.contentResolver, key, uid) as? String
     } catch (_: Exception) {
         null
-    }
-}
-
-/** True when Always-on lockdown ("Block connections without VPN") is on for our app. */
-fun alwaysOnLockdown(ctx: Context): Boolean {
-    if (alwaysOnVpnStatus(ctx) != true) return false
-    vpnManagerLockdown(ctx)?.let { return it }
-    return try {
-        Settings.Secure.getInt(ctx.contentResolver, "always_on_vpn_lockdown", 0) == 1
-    } catch (_: Exception) {
-        false
     }
 }
 

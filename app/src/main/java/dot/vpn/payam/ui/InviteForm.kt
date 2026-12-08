@@ -61,8 +61,6 @@ fun InviteForm(
     var invite by remember { mutableStateOf("") }
     var relay by remember { mutableStateOf("") }
     var relayOpen by remember { mutableStateOf(false) }
-    var dropHighlight by remember { mutableStateOf(false) }
-
     fun submit() {
         val v = invite.trim()
         if (v.isNotEmpty()) onSubmit(v)
@@ -81,16 +79,7 @@ fun InviteForm(
 
     val dropTarget = remember {
         object : DragAndDropTarget {
-            override fun onStarted(event: DragAndDropEvent) {
-                dropHighlight = true
-            }
-
-            override fun onEnded(event: DragAndDropEvent) {
-                dropHighlight = false
-            }
-
             override fun onDrop(event: DragAndDropEvent): Boolean {
-                dropHighlight = false
                 val uri = imageUriFromDrag(event) ?: return false
                 scope.launch { onQrPayload(readQrPayload(ctx, uri)) }
                 return true

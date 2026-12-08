@@ -35,9 +35,11 @@ fun groupNodes(servers: List<ServerProbe>): List<NodeGroup> {
         }
         g.ids.add(s.id)
         if (s.country.isNotEmpty() && g.country.isEmpty()) g.country = s.country
+        val wasFull = g.full
         g.full = g.full && s.full
         if (s.cooldownMs > g.cooldownMs) g.cooldownMs = s.cooldownMs
-        if (!s.full && s.latencyMs > 0 && (g.latencyMs <= 0 || s.latencyMs < g.latencyMs || g.full)) {
+        // Prefer a non-full carrier as the pin target when the previous pick was full.
+        if (!s.full && s.latencyMs > 0 && (g.latencyMs <= 0 || s.latencyMs < g.latencyMs || wasFull)) {
             g.latencyMs = s.latencyMs
             g.id = s.id
             g.full = false

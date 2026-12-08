@@ -141,11 +141,9 @@ fun SettingsScreen(
 
     fun refreshSystemHints() {
         DotvpnService.refreshAlwaysOn(ctx)
-        if (killSwitchSettingsOpened) {
-            killSwitchSettingsOpened = false
-            Store(ctx).alwaysOnCached = true
-            alwaysOn = true
-        }
+        // Returning from system VPN settings: re-sample only. Do not force sticky
+        // true — the user may have left Always-on off.
+        if (killSwitchSettingsOpened) killSwitchSettingsOpened = false
         alwaysOn = alwaysOnVpnStatus(ctx)
         batteryOk = batteryUnrestricted(ctx)
         needNotif = notificationsNeedPrompt(ctx)

@@ -54,7 +54,7 @@ class DotvpnService : VpnService() {
             ACTION_STOP -> stop()
             ACTION_REFRESH_ALWAYS_ON -> {
                 publishAlwaysOn()
-                // Probe only — leave a live session alone.
+                // Probe only — leave a live or Failed session alone (Failed still owns UI).
                 if (state.value is VpnState.Off) stopSelf()
             }
             else -> {
@@ -72,10 +72,8 @@ class DotvpnService : VpnService() {
 
     /**
      * Sample [isAlwaysOn] into the flow + cache.
-     * False readings are ignored: on current Android, Secure is hidden from third-party
-     * apps and isAlwaysOn is often false even when Always-on is configured. Sticky cache
-     * only flips to true from positive signals (isAlwaysOn, Secure, system-started
-     * service, return from Kill switch settings).
+     * Bare [isAlwaysOn]=false is untrusted on many OEMs, so sticky cache stays true
+     * unless Secure (or an empty Always-on package) authoritatively says we are off.
      */
     private fun publishAlwaysOn() {
         val on = try {
@@ -91,6 +89,12 @@ class DotvpnService : VpnService() {
         if (effective) {
             alwaysOnState.value = true
             store.alwaysOnCached = true
+            return
+        }
+        // Secure present and not us (including empty) clears the sticky cache.
+        if (securePkg != null && securePkg != packageName) {
+            alwaysOnState.value = false
+            store.alwaysOnCached = false
             return
         }
         if (store.alwaysOnCached == true) {

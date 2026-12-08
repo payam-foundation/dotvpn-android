@@ -187,6 +187,20 @@ class LogicTest {
     }
 
     @Test
+    fun prefersNonFullCarrierAsPinTarget() {
+        val g = groupNodes(
+            listOf(
+                ServerProbe(id = "full", name = "Frankfurt", carrier = "h3", country = "DE", latencyMs = 20, full = true),
+                ServerProbe(id = "split", name = "Frankfurt", carrier = "cdnws", country = "DE", latencyMs = 80, full = false),
+            ),
+        )
+        assertEquals(1, g.size)
+        assertEquals("split", g[0].id)
+        assertEquals(80, g[0].latencyMs)
+        assertFalse(g[0].full)
+    }
+
+    @Test
     fun parsesRelaysAndAds() {
         val relays = parseRelays("""[{"id":"r1","name":"N","tier":"system","health":"ok","public":true,"optedIn":false}]""")
         assertEquals(1, relays.size)

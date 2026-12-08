@@ -355,7 +355,7 @@ private fun UpdateDialog(
         text = {
             Text(
                 stringResource(
-                    if (info.required) R.string.update_required_body else R.string.update_available,
+                    if (info.required) R.string.update_required_body else R.string.update_available_body,
                 ),
             )
         },

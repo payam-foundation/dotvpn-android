@@ -63,8 +63,6 @@
     <string name="split_search">جستجوی برنامه</string>
     <string name="split_empty">برنامه‌ای پیدا نشد.</string>
     <string name="done">تمام</string>
-    <string name="always_on">تنظیمات VPN همیشه روشن</string>
-    <string name="always_on_hint">برای قطع‌کن اضطراری، «VPN همیشه روشن» و «مسدود کردن اتصال‌های بدون VPN» را فعال کنید.</string>
     <string name="always_on_status_on">برای Dot VPN روشن است</string>
     <string name="always_on_status_off">برای Dot VPN تنظیم نشده</string>
     <string name="kill_switch">قطع‌کن اضطراری</string>
@@ -84,12 +82,10 @@
     <string name="settings_scan_gallery">از گالری</string>
     <string name="relay_already">این رله از قبل در فهرست شماست.</string>
     <string name="qr_unrecognized">این رمزینه دعوت‌نامه حساب یا رله نیست.</string>
-    <string name="qr_paste_image">جای‌گذاری تصویر</string>
-    <string name="qr_drop_hint">یا تصویر رمزینه را اینجا رها کنید.</string>
-    <string name="qr_drop_active">رها کنید تا اسکن شود</string>
     <string name="update_required_title">به‌روزرسانی لازم است</string>
     <string name="update_required_body">این نسخه از Dot VPN دیگر نمی‌تواند متصل شود. برای ادامه آخرین نسخه را دانلود کنید.</string>
     <string name="update_available">نسخه تازه‌ای در دسترس است.</string>
+    <string name="update_available_body">برای رفع اشکال و بهبودها آخرین نسخه Dot VPN را دانلود کنید.</string>
     <string name="update_download">دانلود</string>
     <string name="update_dismiss">رد کردن</string>
     <string name="crash_reporting">ارسال گزارش ناشناس خرابی</string>

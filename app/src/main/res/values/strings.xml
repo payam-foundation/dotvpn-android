@@ -64,8 +64,6 @@
     <string name="split_search">Search apps</string>
     <string name="split_empty">No apps match.</string>
     <string name="done">Done</string>
-    <string name="always_on">Always-on VPN settings</string>
-    <string name="always_on_hint">For a kill switch turn on Always-on VPN and Block connections without VPN.</string>
     <string name="always_on_status_on">On for Dot VPN</string>
     <string name="always_on_status_off">Not set for Dot VPN</string>
     <string name="kill_switch">Kill switch</string>
@@ -85,12 +83,10 @@
     <string name="settings_scan_gallery">From gallery</string>
     <string name="relay_already">This relay is already in your list.</string>
     <string name="qr_unrecognized">That QR code is not an account or relay invite.</string>
-    <string name="qr_paste_image">Paste image</string>
-    <string name="qr_drop_hint">Or drop a QR image here.</string>
-    <string name="qr_drop_active">Drop to scan</string>
     <string name="update_required_title">Update required</string>
     <string name="update_required_body">This version of Dot VPN can no longer connect. Download the latest version to continue.</string>
     <string name="update_available">A new version is available.</string>
+    <string name="update_available_body">Download the latest Dot VPN to get fixes and improvements.</string>
     <string name="update_download">Download</string>
     <string name="update_dismiss">Dismiss</string>
     <string name="crash_reporting">Send anonymous crash reports</string>
