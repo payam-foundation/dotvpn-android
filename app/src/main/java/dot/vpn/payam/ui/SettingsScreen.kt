@@ -4,13 +4,18 @@ package dot.vpn.payam.ui
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.Resources
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -21,8 +26,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,6 +40,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,7 +53,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import dot.vpn.payam.BypassEntry
 import dot.vpn.payam.ClientSettings
 import dot.vpn.payam.DNS_PRESETS
@@ -54,12 +70,17 @@ import dot.vpn.payam.Store
 import dot.vpn.payam.ThemePref
 import dot.vpn.payam.VpnState
 import dot.vpn.payam.carrierEnabled
+import dot.vpn.payam.findInvite
+import dot.vpn.payam.findRelayInvite
 import dot.vpn.payam.parseEntries
+import dot.vpn.payam.parseEntry
+import dot.vpn.payam.parseRelays
 import dot.vpn.payam.parseSettings
 import dot.vpn.payam.settingsPatch
 import dot.vpn.payam.toggleCarrier
 import dot.vpn.payam.ui.theme.DotTheme
 import dot.vpn.payam.ui.theme.DotType
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -86,6 +107,8 @@ fun SettingsScreen(
     onTheme: (ThemePref) -> Unit,
     onLang: (LangPref) -> Unit,
     onCrashReporting: (Boolean) -> Unit,
+    onInvite: (String?) -> Unit = {},
+    onRelay: (String) -> Unit = {},
     onOverlayBack: ((() -> Unit)?) -> Unit = {},
 ) {
     val ctx = LocalContext.current
@@ -101,9 +124,31 @@ fun SettingsScreen(
     var dnsSheet by remember { mutableStateOf(false) }
     var dnsDraft by remember { mutableStateOf("") }
     var bypassDraft by remember { mutableStateOf("") }
+    var bypassQuery by remember { mutableStateOf("") }
     var bypassErr by remember { mutableStateOf<Int?>(null) }
+    var bypassMsg by remember { mutableStateOf<Int?>(null) }
+    var clearBypassOpen by remember { mutableStateOf(false) }
+    var alwaysOn by remember { mutableStateOf<Boolean?>(null) }
+    var batteryOk by remember { mutableStateOf(true) }
+    var needNotif by remember { mutableStateOf(false) }
     val vpn by DotvpnService.status.collectAsState()
     var pending by remember { mutableStateOf(false) }
+
+    fun refreshSystemHints() {
+        alwaysOn = alwaysOnVpnStatus(ctx)
+        batteryOk = batteryUnrestricted(ctx)
+        needNotif = notificationsNeedPrompt(ctx)
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_RESUME) refreshSystemHints()
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+    LaunchedEffect(Unit) { refreshSystemHints() }
 
     fun markPending() {
         if (vpn !is VpnState.Off) pending = true
@@ -112,21 +157,22 @@ fun SettingsScreen(
         if (vpn is VpnState.Off || vpn is VpnState.Connecting) pending = false
     }
 
+    suspend fun persistSync(patch: String): Boolean = lock.withLock {
+        val cfg = store.config ?: return@withLock false
+        val applied = withContext(Dispatchers.IO) {
+            runCatching {
+                val next = Mobile.applySettings(cfg, patch)
+                next to parseSettings(Mobile.settings(next))
+            }.getOrNull()
+        } ?: return@withLock false
+        store.config = applied.first
+        settings = applied.second
+        markPending()
+        true
+    }
+
     fun persist(patch: String) {
-        scope.launch {
-            lock.withLock {
-                val cfg = store.config ?: return@withLock
-                val applied = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val next = Mobile.applySettings(cfg, patch)
-                        next to parseSettings(Mobile.settings(next))
-                    }.getOrNull()
-                } ?: return@withLock
-                store.config = applied.first
-                settings = applied.second
-                markPending()
-            }
-        }
+        scope.launch { persistSync(patch) }
     }
 
     fun addBypass() {
@@ -148,9 +194,66 @@ fun SettingsScreen(
         persist(settingsPatch(directDomains = domains.toList(), directCidrs = cidrs.toList()))
     }
 
+    suspend fun removeBypass(v: String): Boolean {
+        val prev = settings
+        val domains = settings.directDomains.filter { it != v }
+        val cidrs = settings.directCidrs.filter { it != v }
+        settings = settings.copy(directDomains = domains, directCidrs = cidrs)
+        if (!persistSync(settingsPatch(directDomains = domains, directCidrs = cidrs))) {
+            settings = prev
+            return false
+        }
+        return true
+    }
+
+    suspend fun restoreBypass(v: String) {
+        val domains = settings.directDomains.toMutableList()
+        val cidrs = settings.directCidrs.toMutableList()
+        when (parseEntry(v)) {
+            is BypassEntry.Cidr -> if (v !in cidrs) cidrs.add(v)
+            else -> if (v !in domains) domains.add(v)
+        }
+        settings = settings.copy(directDomains = domains, directCidrs = cidrs)
+        persistSync(settingsPatch(directDomains = domains, directCidrs = cidrs))
+    }
+
     fun applyDns() {
         val v = dnsDraft.trim()
         if (v.isNotEmpty()) persist(settingsPatch(dnsPreset = "custom", dns = v))
+    }
+
+    suspend fun handleQr(raw: String?) {
+        bypassMsg = null
+        val text = raw?.trim().orEmpty()
+        if (text.isEmpty()) return
+        val invite = findInvite(text)
+        val relay = findRelayInvite(text)
+        when {
+            invite != null -> onInvite(text)
+            relay != null -> {
+                val cfg = store.config
+                val existing = if (cfg != null) {
+                    withContext(Dispatchers.IO) {
+                        runCatching { parseRelays(Mobile.relays(cfg)) }.getOrNull().orEmpty()
+                    }
+                } else {
+                    emptyList()
+                }
+                val id = relay.removePrefix("dvr://")
+                val dup = existing.any { it.invite == relay || it.id == id || it.invite.endsWith(id) }
+                if (dup) {
+                    bypassMsg = R.string.relay_already
+                } else {
+                    onRelay(relay)
+                }
+            }
+            else -> bypassMsg = R.string.qr_unrecognized
+        }
+    }
+
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch { handleQr(readQrPayload(ctx, uri)) }
     }
 
     LaunchedEffect(Unit) {
@@ -166,6 +269,15 @@ fun SettingsScreen(
     }
     BackHandler(enabled = dnsSheet) { dnsSheet = false }
 
+    val bypassEntries = settings.directDomains + settings.directCidrs
+    val filteredBypass = remember(bypassEntries, bypassQuery) {
+        val q = bypassQuery.trim().lowercase()
+        if (q.isEmpty()) bypassEntries else bypassEntries.filter { it.lowercase().contains(q) }
+    }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val undoLabel = stringResource(R.string.action_undo)
+
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         ScreenHeading(R.drawable.ic_settings, R.string.settings_title)
 
@@ -195,7 +307,6 @@ fun SettingsScreen(
             ) {
                 when (SettingsTab.entries[tab]) {
                     SettingsTab.App -> {
-                        // Separate cards — same inset on every side so Language isn't airy at the card bottom.
                         DotCard {
                             Text(stringResource(R.string.settings_theme), style = MaterialTheme.typography.bodyLarge)
                             Segmented(
@@ -216,19 +327,33 @@ fun SettingsScreen(
                         }
                         DotCard {
                             Text(stringResource(R.string.settings_language), style = MaterialTheme.typography.bodyLarge)
-                            Segmented(
+                            val systemLabel = stringResource(R.string.lang_system_fmt, deviceLanguageLabel())
+                            val enLabel = stringResource(R.string.lang_en)
+                            val faLabel = stringResource(R.string.lang_fa)
+                            val langValue = when (lang) {
+                                LangPref.SYSTEM -> systemLabel
+                                LangPref.EN -> enLabel
+                                LangPref.FA -> faLabel
+                            }
+                            DotDropdown(
+                                value = langValue,
                                 options = listOf(
-                                    stringResource(R.string.lang_system),
-                                    stringResource(R.string.lang_en),
-                                    stringResource(R.string.lang_fa),
+                                    systemLabel to {
+                                        lang = LangPref.SYSTEM
+                                        store.langPref = LangPref.SYSTEM
+                                        onLang(LangPref.SYSTEM)
+                                    },
+                                    enLabel to {
+                                        lang = LangPref.EN
+                                        store.langPref = LangPref.EN
+                                        onLang(LangPref.EN)
+                                    },
+                                    faLabel to {
+                                        lang = LangPref.FA
+                                        store.langPref = LangPref.FA
+                                        onLang(LangPref.FA)
+                                    },
                                 ),
-                                selected = LangPref.entries.indexOf(lang),
-                                onSelect = { i ->
-                                    val v = LangPref.entries[i]
-                                    lang = v
-                                    store.langPref = v
-                                    onLang(v)
-                                },
                                 modifier = Modifier.padding(top = 8.dp),
                             )
                         }
@@ -244,22 +369,78 @@ fun SettingsScreen(
                                 },
                             )
                         }
-                        LinkRow(stringResource(R.string.always_on), stringResource(R.string.always_on_hint)) {
-                            open(ctx, Intent(Settings.ACTION_VPN_SETTINGS))
-                        }
-                        LinkRow(stringResource(R.string.battery_opt), stringResource(R.string.battery_opt_hint)) {
-                            val req = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
-                                .setData(Uri.parse("package:${ctx.packageName}"))
-                            if (!open(ctx, req)) {
-                                open(ctx, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+
+                        DotCard {
+                            Text(stringResource(R.string.settings_scan_qr), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                stringResource(R.string.settings_scan_qr_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.fgMuted,
+                                modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                DotOutlinedButton(
+                                    stringResource(R.string.scan_qr),
+                                    onClick = {
+                                        GmsBarcodeScanning.getClient(ctx).startScan()
+                                            .addOnSuccessListener { barcode ->
+                                                scope.launch { handleQr(barcode.rawValue) }
+                                            }
+                                    },
+                                    Modifier.weight(1f),
+                                )
+                                DotOutlinedButton(
+                                    stringResource(R.string.settings_scan_gallery),
+                                    onClick = {
+                                        gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                    },
+                                    Modifier.weight(1f),
+                                )
+                            }
+                            bypassMsg?.let {
+                                Text(
+                                    stringResource(it),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (it == R.string.relay_already || it == R.string.qr_unrecognized) c.danger else c.fgMuted,
+                                    modifier = Modifier.padding(top = 8.dp),
+                                )
                             }
                         }
-                        LinkRow(stringResource(R.string.notifications_perm), stringResource(R.string.notifications_perm_hint)) {
-                            open(
-                                ctx,
-                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                    .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName),
-                            )
+
+                        val alwaysHint = when (alwaysOn) {
+                            true -> stringResource(R.string.always_on_status_on)
+                            false -> stringResource(R.string.always_on_status_off)
+                            null -> stringResource(R.string.always_on_hint)
+                        }
+                        LinkRow(stringResource(R.string.always_on), alwaysHint) {
+                            open(ctx, Intent(Settings.ACTION_VPN_SETTINGS))
+                        }
+                        val batteryHint = stringResource(
+                            if (batteryOk) R.string.battery_opt_status_ok else R.string.battery_opt_status_restricted,
+                        ) + " — " + stringResource(
+                            if (batteryOk) R.string.battery_opt_hint_ok else R.string.battery_opt_hint,
+                        )
+                        LinkRow(stringResource(R.string.battery_opt), batteryHint) {
+                            // Request dialog only helps when still restricted; once unrestricted
+                            // it no-ops, so open the system list so the user can turn it back on.
+                            if (batteryOk) {
+                                open(ctx, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                            } else {
+                                val req = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                                    .setData(Uri.parse("package:${ctx.packageName}"))
+                                if (!open(ctx, req)) {
+                                    open(ctx, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                }
+                            }
+                        }
+                        if (needNotif) {
+                            LinkRow(stringResource(R.string.notifications_perm), stringResource(R.string.notifications_perm_hint)) {
+                                open(
+                                    ctx,
+                                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                        .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName),
+                                )
+                            }
                         }
                         LinkRow(stringResource(R.string.report_title), stringResource(R.string.report_entry_hint)) {
                             reportOpen = true
@@ -349,41 +530,87 @@ fun SettingsScreen(
 
                     SettingsTab.Bypass -> {
                         Text(stringResource(R.string.routing_body), style = MaterialTheme.typography.bodyMedium, color = c.fgMuted)
-                        Text(stringResource(R.string.routing_add), style = MaterialTheme.typography.labelLarge)
-                        DotField(
-                            value = bypassDraft,
-                            onValueChange = { bypassDraft = it },
-                            placeholder = stringResource(R.string.routing_placeholder),
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = false,
-                            minLines = 3,
-                        )
-                        DotButton(
-                            stringResource(R.string.action_add),
-                            ::addBypass,
-                            Modifier.fillMaxWidth(),
-                            enabled = bypassDraft.isNotBlank(),
-                        )
-                        bypassErr?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = c.danger) }
-                        val entries = settings.directDomains + settings.directCidrs
-                        if (entries.isEmpty()) {
-                            Text(stringResource(R.string.routing_empty), style = MaterialTheme.typography.bodyMedium, color = c.fgMuted)
+                        DotCard {
+                            Text(stringResource(R.string.routing_add), style = MaterialTheme.typography.labelLarge)
+                            DotField(
+                                value = bypassDraft,
+                                onValueChange = { bypassDraft = it },
+                                placeholder = stringResource(R.string.routing_placeholder),
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                singleLine = false,
+                                minLines = 2,
+                            )
+                            DotButton(
+                                stringResource(R.string.action_add),
+                                ::addBypass,
+                                Modifier.fillMaxWidth().padding(top = 12.dp),
+                                enabled = bypassDraft.isNotBlank(),
+                            )
+                            bypassErr?.let {
+                                Text(
+                                    stringResource(it),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = c.danger,
+                                    modifier = Modifier.padding(top = 8.dp),
+                                )
+                            }
+                        }
+
+                        if (bypassEntries.isEmpty()) {
+                            DotCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 20.dp)) {
+                                Text(
+                                    stringResource(R.string.routing_empty),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = c.fgMuted,
+                                )
+                            }
                         } else {
-                            DotCard {
-                                entries.forEachIndexed { i, v ->
-                                    if (i > 0) DividerLine()
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(v, style = DotType.mono, color = c.fg, modifier = Modifier.weight(1f))
-                                        TextButton(
-                                            onClick = {
-                                                persist(
-                                                    settingsPatch(
-                                                        directDomains = settings.directDomains.filter { it != v },
-                                                        directCidrs = settings.directCidrs.filter { it != v },
-                                                    ),
-                                                )
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    stringResource(R.string.routing_list_title),
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                                TextButton(onClick = { clearBypassOpen = true }) {
+                                    Text(stringResource(R.string.routing_clear_all))
+                                }
+                            }
+                            DotTextField(
+                                value = bypassQuery,
+                                onValueChange = { bypassQuery = it },
+                                placeholder = stringResource(R.string.routing_search),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                filteredBypass.forEach { v ->
+                                    key(v) {
+                                        SwipeDeleteRow(
+                                            onRemoved = {
+                                                scope.launch {
+                                                    if (!removeBypass(v)) return@launch
+                                                    val result = snackbarHostState.showSnackbar(
+                                                        message = ctx.getString(R.string.item_removed, v),
+                                                        actionLabel = undoLabel,
+                                                        duration = SnackbarDuration.Short,
+                                                    )
+                                                    if (result == SnackbarResult.ActionPerformed) {
+                                                        restoreBypass(v)
+                                                    }
+                                                }
                                             },
-                                        ) { Text(stringResource(R.string.action_remove)) }
+                                        ) {
+                                            Text(
+                                                v,
+                                                style = DotType.mono,
+                                                color = c.fg,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -395,14 +622,41 @@ fun SettingsScreen(
             }
         }
 
+
         if (pending) {
             DotCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
                 Text(stringResource(R.string.settings_apply_next), style = MaterialTheme.typography.bodyMedium, color = c.fgMuted)
             }
         }
     }
+    SnackbarHost(
+        hostState = snackbarHostState,
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(16.dp),
+    )
+    }
 
     if (reportOpen) ReportSheet(onDismiss = { reportOpen = false })
+
+    if (clearBypassOpen) {
+        AlertDialog(
+            onDismissRequest = { clearBypassOpen = false },
+            title = { Text(stringResource(R.string.routing_clear_confirm_title)) },
+            text = { Text(stringResource(R.string.routing_clear_confirm_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        clearBypassOpen = false
+                        persist(settingsPatch(directDomains = emptyList(), directCidrs = emptyList()))
+                    },
+                ) { Text(stringResource(R.string.routing_clear_all)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { clearBypassOpen = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
 
     if (dnsSheet) {
         DotSheet(title = stringResource(R.string.settings_dns_preset), onDismiss = { dnsSheet = false }) {
@@ -448,3 +702,13 @@ private fun dnsLabel(preset: String): String = stringResource(
 
 private fun open(ctx: Context, intent: Intent): Boolean =
     runCatching { ctx.startActivity(intent); true }.getOrDefault(false)
+
+/** Device UI language (not the in-app override), for "System (English)" labels. */
+private fun deviceLanguageLabel(): String {
+    val tag = Resources.getSystem().configuration.locales[0]?.language.orEmpty()
+    return when (tag) {
+        "fa" -> "فارسی"
+        "en" -> "English"
+        else -> Locale.forLanguageTag(tag).getDisplayName(Locale.ENGLISH).ifBlank { tag.ifBlank { "English" } }
+    }
+}

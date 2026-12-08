@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -15,6 +16,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +31,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -82,6 +85,53 @@ internal fun DotField(
     )
 }
 
+/** Localized prose field (search, report notes). Follows layout direction and theme typography. */
+@Composable
+internal fun DotTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    singleLine: Boolean = true,
+    minLines: Int = 1,
+    onDone: (() -> Unit)? = null,
+) {
+    val c = DotTheme.colors
+    val style = MaterialTheme.typography.bodyLarge.copy(color = c.fg, textDirection = TextDirection.Content)
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier,
+        singleLine = singleLine,
+        minLines = minLines,
+        textStyle = style,
+        cursorBrush = SolidColor(c.fg),
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.Sentences,
+            autoCorrectEnabled = true,
+            keyboardType = KeyboardType.Text,
+            imeAction = if (onDone != null) ImeAction.Done else ImeAction.Default,
+        ),
+        keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
+        decorationBox = { inner ->
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, c.border, DotRadius)
+                    .clip(DotRadius)
+                    .background(c.surface)
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
+            ) {
+                if (value.isEmpty()) {
+                    Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = c.fgMuted)
+                }
+                inner()
+            }
+        },
+    )
+}
+
 /** Forward arrow that follows the layout direction. */
 @Composable
 internal fun DotChevron(modifier: Modifier = Modifier) {
@@ -106,7 +156,10 @@ internal fun DotButton(
         modifier = modifier.heightIn(min = 52.dp),
         enabled = enabled,
         shape = DotRadius,
-    ) { Text(text) }
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 @Composable
@@ -124,5 +177,8 @@ internal fun DotOutlinedButton(
         shape = DotRadius,
         border = BorderStroke(1.dp, c.border),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = c.fg),
-    ) { Text(text) }
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
