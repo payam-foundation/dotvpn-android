@@ -71,11 +71,7 @@ import dot.vpn.payam.ui.theme.Geist
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
-import com.google.mlkit.vision.barcode.BarcodeScannerOptions
-import com.google.mlkit.vision.barcode.BarcodeScanning
-import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
-import com.google.mlkit.vision.common.InputImage
 import dot.vpn.payam.AdInfo
 import dot.vpn.payam.App
 import dot.vpn.payam.ClientSettings
@@ -96,14 +92,11 @@ import dot.vpn.payam.ui.theme.DotType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import mobile.Mobile
 import mobile.Protector
-import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
-import kotlin.coroutines.resume
 
 private val IP_ECHO_URLS = listOf("https://checkip.amazonaws.com", "https://ifconfig.me/ip")
 private val IP_SHAPE = Regex("^[0-9a-fA-F:.]{2,45}$")
@@ -112,6 +105,7 @@ private val IP_SHAPE = Regex("^[0-9a-fA-F:.]{2,45}$")
 fun HomeScreen(
     store: Store,
     invited: Boolean,
+    replacing: Boolean = false,
     needsRelay: Boolean,
     message: Int?,
     onInvite: (String?) -> Unit,
@@ -197,7 +191,7 @@ fun HomeScreen(
         connect(ctx, vpnPermission::launch)
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) scope.launch { deliver(readQr(ctx, uri)) }
+        if (uri != null) scope.launch { deliver(readQrPayload(ctx, uri)) }
     }
 
     val toggle = {
@@ -275,9 +269,19 @@ fun HomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (!invited) {
-                BrandLockup(HopState.Off, line)
-                Text(line, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+            if (replacing || !invited) {
+                if (replacing) {
+                    BrandLockup(HopState.Off, stringResource(R.string.replace_invite_title))
+                    Text(
+                        stringResource(R.string.replace_invite_body),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.fgMuted,
+                        textAlign = TextAlign.Center,
+                    )
+                } else {
+                    BrandLockup(HopState.Off, line)
+                    Text(line, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+                }
                 shownMessage?.let { MessageLine(it) }
                 InviteForm(
                     onSubmit = ::deliver,
@@ -285,9 +289,10 @@ fun HomeScreen(
                         GmsBarcodeScanning.getClient(ctx).startScan().addOnSuccessListener { deliver(it.rawValue) }
                     },
                     onGallery = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    needsRelay = needsRelay,
+                    replacing = replacing,
+                    needsRelay = needsRelay && !replacing,
                     onRelaySubmit = onRelay,
-                    showCrashOptIn = firstRun,
+                    showCrashOptIn = firstRun && !replacing,
                     crashReporting = crashOn,
                     onCrashReportingChange = { on ->
                         crashOn = on
@@ -318,17 +323,13 @@ fun HomeScreen(
                     Uptime(conn.sinceMs)
                 }
                 failed?.let {
+                    android.util.Log.w("DotVPN", "connect failed: ${it.reason}")
                     Text(
-                        stringResource(R.string.failed_next),
+                        stringResource(dot.vpn.payam.friendlyFailureRes(it.reason)),
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.fgMuted,
                         textAlign = TextAlign.Center,
-                    )
-                    Text(
-                        stringResource(R.string.details) + ": " + isolate(it.reason),
-                        style = DotType.mono.copy(fontSize = 12.sp),
-                        color = c.fgMuted,
-                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 16.dp),
                     )
                     TextButton(onClick = { reportOpen = true }) { Text(stringResource(R.string.report_title)) }
                 }
@@ -558,7 +559,7 @@ private fun PowerOrb(state: VpnState, onClick: () -> Unit) {
     val density = LocalDensity.current
     val radiusPx = with(density) { 80.dp.toPx() }
 
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Box(Modifier.size(172.dp), contentAlignment = Alignment.Center) {
             if (busy && !reduceMotion) {
                 Box(
@@ -611,14 +612,23 @@ private fun PowerOrb(state: VpnState, onClick: () -> Unit) {
 @Composable
 private fun IpBlock(address: String, badge: Pair<String, PillTone>?, ping: Int?, carrier: String?) {
     val c = DotTheme.colors
+    val ipLike = IP_SHAPE.matches(address)
     Column(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().padding(top = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(stringResource(R.string.home_ip), style = MaterialTheme.typography.labelSmall, color = c.fgMuted)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(address, style = DotType.mono.copy(fontSize = 15.sp), color = c.fg)
+            Text(
+                stringResource(R.string.home_ip) + ":",
+                style = MaterialTheme.typography.bodyMedium,
+                color = c.fg,
+            )
+            Text(
+                if (ipLike) isolate(address) else address,
+                style = if (ipLike) DotType.mono.copy(fontSize = 15.sp) else MaterialTheme.typography.bodyMedium,
+                color = c.fg,
+            )
             badge?.let { StatusPill(it.first, it.second) }
         }
         if (ping != null || carrier != null) {
@@ -626,7 +636,7 @@ private fun IpBlock(address: String, badge: Pair<String, PillTone>?, ping: Int?,
                 ping?.let {
                     Text(
                         stringResource(R.string.home_ping, it),
-                        style = DotType.mono.copy(fontSize = 12.sp),
+                        style = MaterialTheme.typography.bodySmall,
                         color = c.fgMuted,
                     )
                 }
@@ -696,21 +706,3 @@ private fun lookupPublicIp(): String? {
     return null
 }
 
-/** First QR payload in the picked image, or null when none decodes. */
-private suspend fun readQr(ctx: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
-    val scanner = BarcodeScanning.getClient(
-        BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build(),
-    )
-    try {
-        val image = InputImage.fromFilePath(ctx, uri)
-        suspendCancellableCoroutine<String?> { cont ->
-            scanner.process(image)
-                .addOnSuccessListener { codes -> cont.resume(codes.firstNotNullOfOrNull { it.rawValue }) }
-                .addOnFailureListener { cont.resume(null) }
-        }
-    } catch (e: IOException) {
-        null
-    } finally {
-        scanner.close()
-    }
-}

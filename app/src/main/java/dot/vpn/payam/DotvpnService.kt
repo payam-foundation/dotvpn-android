@@ -40,6 +40,8 @@ class DotvpnService : VpnService() {
     private var poll: Job? = null
     private var startJob: Job? = null
     private var netCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile private var attached = false
+    @Volatile private var underlying: Network? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -74,22 +76,32 @@ class DotvpnService : VpnService() {
             try {
                 withContext(Dispatchers.IO) {
                     Mobile.stop()
-                    val pfd = build(store) ?: throw IllegalStateException("VPN permission revoked")
-                    Mobile.start(cfg, store.dataDir, pfd.detachFd().toLong(), object : Protector {
+                    if (prepare(this@DotvpnService) != null) throw IllegalStateException("VPN permission revoked")
+                    Mobile.start(cfg, store.dataDir, object : Protector {
                         override fun protect(fd: Long): Boolean = this@DotvpnService.protect(fd.toInt())
                     })
                 }
             } catch (e: Exception) {
+                if (!isActive) return@launch // user stopped while connecting: stop() already ran
                 stop()
                 state.value = VpnState.Failed(e.message ?: "start failed")
                 return@launch
             }
+            attached = false
             watchNetwork()
             poll?.cancel()
             poll = scope.launch {
                 var lastConnected: VpnState.Connected? = null
                 while (isActive) {
                     val s = parseStatus(Mobile.status())
+                    // The system VPN (key icon, catch-all route) goes up only once
+                    // the engine is connected, so other apps are not black-holed
+                    // while we are still connecting.
+                    if (s is VpnState.Connected && !attached && !attachTunnel(store)) {
+                        stop()
+                        state.value = VpnState.Failed("VPN permission revoked")
+                        return@launch
+                    }
                     if (s is VpnState.Connected && s != lastConnected) {
                         notify(getString(R.string.notif_connected, s.carrier))
                         lastConnected = s
@@ -115,7 +127,8 @@ class DotvpnService : VpnService() {
         unwatchNetwork()
         val cm = getSystemService(ConnectivityManager::class.java)
         val tracker = NetworkTracker<Network> {
-            setUnderlyingNetworks(arrayOf(it))
+            underlying = it
+            if (attached) setUnderlyingNetworks(arrayOf(it))
             scope.launch(Dispatchers.IO) { Mobile.networkChanged() }
         }
         val cb = object : ConnectivityManager.NetworkCallback() {
@@ -128,6 +141,19 @@ class DotvpnService : VpnService() {
             .build()
         cm.registerNetworkCallback(req, cb)
         netCallback = cb
+    }
+
+    /** Establishes the TUN and hands it to Go. False when the permission is gone or attach fails. */
+    private suspend fun attachTunnel(store: Store): Boolean = withContext(Dispatchers.IO) {
+        val pfd = build(store) ?: return@withContext false
+        try {
+            Mobile.attach(pfd.detachFd().toLong())
+        } catch (e: Exception) {
+            return@withContext false
+        }
+        attached = true
+        underlying?.let { setUnderlyingNetworks(arrayOf(it)) }
+        true
     }
 
     private fun unwatchNetwork() {
@@ -163,7 +189,8 @@ class DotvpnService : VpnService() {
         poll?.cancel()
         unwatchNetwork()
         scope.launch(Dispatchers.IO) { Mobile.stop() }
-        state.value = parseStatus(Mobile.status()).let { if (it is VpnState.Failed) it else VpnState.Off }
+        // Status may still read "connecting" while the async Mobile.stop() lands.
+        if (state.value !is VpnState.Failed) state.value = VpnState.Off
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }

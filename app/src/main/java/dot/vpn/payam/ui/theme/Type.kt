@@ -53,9 +53,12 @@ fun dotTypography(persian: Boolean): Typography {
         headlineLarge = DotType.h1.l(),
         headlineSmall = DotType.h2.l(),
         titleLarge = DotType.h3.l(),
+        titleMedium = DotType.h3.l(),
         bodyLarge = DotType.body.l(),
         bodyMedium = DotType.small.l(),
+        bodySmall = DotType.caption.l(),
         labelLarge = DotType.body.l().copy(fontWeight = FontWeight.W600),
+        labelMedium = DotType.caption.l().copy(fontWeight = FontWeight.W500, fontSize = 12.sp),
         labelSmall = DotType.caption.l(),
     )
 }

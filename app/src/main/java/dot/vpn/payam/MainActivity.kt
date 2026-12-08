@@ -9,35 +9,48 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.WindowCompat
 import dot.vpn.payam.ui.AccountScreen
 import dot.vpn.payam.ui.HomeScreen
 import dot.vpn.payam.ui.RelayScreen
 import dot.vpn.payam.ui.SettingsScreen
 import dot.vpn.payam.ui.SplashLockup
+import dot.vpn.payam.ui.theme.DotTheme
 import dot.vpn.payam.ui.theme.DotVpnTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,6 +74,7 @@ class MainActivity : ComponentActivity() {
     private var langPref by mutableStateOf(LangPref.SYSTEM)
     private var confirmUri by mutableStateOf<String?>(null)
     private var confirmAction by mutableStateOf(DeepLinkAction.Ignore)
+    private var replacing by mutableStateOf(false)
     private var splashReady = false
 
     override fun attachBaseContext(newBase: Context) {
@@ -73,6 +87,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         splash.setKeepOnScreenCondition { !splashReady }
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         store = Store(this)
         themePref = store.themePref
@@ -100,17 +115,27 @@ class MainActivity : ComponentActivity() {
                 showBrandSplash = false
             }
             DotVpnTheme(darkTheme = dark, persian = persian) {
+                val view = LocalView.current
+                SideEffect {
+                    WindowCompat.getInsetsController(window, view).apply {
+                        isAppearanceLightStatusBars = !dark
+                        isAppearanceLightNavigationBars = !dark
+                    }
+                }
                 Surface(Modifier.fillMaxSize()) {
                     if (showBrandSplash) {
                         SplashLockup()
                     } else {
                         AppRoot(
                             invited = invited,
+                            replacing = replacing,
                             needsRelay = needsRelay,
                             message = message,
                             store = store,
                             onInvite = { importFrom(it, force = true) },
                             onRelay = { addRelayFrom(it, force = true) },
+                            onSettingsInvite = { importFrom(it, force = false) },
+                            onSettingsRelay = { addRelayFrom(it, force = true) },
                             onTheme = {
                                 themePref = it
                                 store.themePref = it
@@ -125,10 +150,10 @@ class MainActivity : ComponentActivity() {
                                 (application as App).applyCrashReporting(it)
                             },
                             onReplaceAccount = {
-                                invited = false
-                                needsRelay = false
+                                replacing = true
                                 message = null
                             },
+                            onCancelReplace = { replacing = false },
                             onLogout = { logout() },
                             onExit = { finish() },
                         )
@@ -179,10 +204,8 @@ class MainActivity : ComponentActivity() {
                 else addRelayFrom(text, force = true)
             }
             DeepLinkAction.ConfirmReplace, DeepLinkAction.ConfirmRelay -> {
-                if (fromIntent) {
-                    confirmUri = text
-                    confirmAction = action
-                }
+                confirmUri = text
+                confirmAction = action
             }
             DeepLinkAction.Ignore -> Unit
         }
@@ -211,6 +234,7 @@ class MainActivity : ComponentActivity() {
                 val blocked = relay == null && withContext(Dispatchers.IO) { Mobile.needsRelay(cfg) }
                 needsRelay = blocked
                 invited = !blocked
+                replacing = false
                 message = if (blocked) null else R.string.invite_saved
             } catch (_: Exception) {
                 message = R.string.invite_bad
@@ -251,6 +275,7 @@ class MainActivity : ComponentActivity() {
             store.config = next
             store.accountCache = null
             invited = false
+            replacing = false
             needsRelay = false
             message = null
         }
@@ -316,45 +341,69 @@ private fun ConfirmDeepLinkDialog(
 @Composable
 private fun AppRoot(
     invited: Boolean,
+    replacing: Boolean,
     needsRelay: Boolean,
     message: Int?,
     store: Store,
     onInvite: (String?) -> Unit,
     onRelay: (String) -> Unit,
+    onSettingsInvite: (String?) -> Unit,
+    onSettingsRelay: (String) -> Unit,
     onTheme: (ThemePref) -> Unit,
     onLang: (LangPref) -> Unit,
     onCrashReporting: (Boolean) -> Unit,
     onReplaceAccount: () -> Unit,
+    onCancelReplace: () -> Unit,
     onLogout: () -> Unit,
     onExit: () -> Unit,
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     var overlayBack by remember { mutableStateOf<(() -> Unit)?>(null) }
 
-    BackHandler(enabled = overlayBack != null || (invited && tab != Tab.Home)) {
+    BackHandler(enabled = overlayBack != null || replacing || (invited && tab != Tab.Home)) {
         val dismiss = overlayBack
-        if (dismiss != null) dismiss()
-        else if (tab != Tab.Home) tab = Tab.Home
-        else onExit()
+        when {
+            dismiss != null -> dismiss()
+            replacing -> onCancelReplace()
+            tab != Tab.Home -> tab = Tab.Home
+            else -> onExit()
+        }
     }
 
     Scaffold(
         bottomBar = {
-            if (invited) {
-                NavigationBar {
-                    TabNav(Tab.Home, tab, R.drawable.ic_power, R.string.tab_home) { tab = Tab.Home }
-                    TabNav(Tab.Account, tab, R.drawable.ic_account, R.string.tab_account) { tab = Tab.Account }
-                    TabNav(Tab.Relay, tab, R.drawable.ic_relay, R.string.tab_relay) { tab = Tab.Relay }
-                    TabNav(Tab.Settings, tab, R.drawable.ic_settings, R.string.tab_settings) { tab = Tab.Settings }
+            if (invited && !replacing) {
+                val c = DotTheme.colors
+                // Lifted surface + hairline top edge so the dock reads apart from page bg.
+                val dock = if (c.isLight) c.surface else c.surface2
+                Column(Modifier.background(dock)) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(c.border),
+                    )
+                    NavigationBar(
+                        containerColor = dock,
+                        contentColor = c.fg,
+                        tonalElevation = 0.dp,
+                        windowInsets = NavigationBarDefaults.windowInsets,
+                    ) {
+                        TabNav(Tab.Home, tab, R.drawable.ic_power, R.string.tab_home) { tab = Tab.Home }
+                        TabNav(Tab.Account, tab, R.drawable.ic_account, R.string.tab_account) { tab = Tab.Account }
+                        TabNav(Tab.Relay, tab, R.drawable.ic_relay, R.string.tab_relay) { tab = Tab.Relay }
+                        TabNav(Tab.Settings, tab, R.drawable.ic_settings, R.string.tab_settings) { tab = Tab.Settings }
+                    }
                 }
             }
         },
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
             when {
-                !invited || tab == Tab.Home -> HomeScreen(
+                replacing || !invited || tab == Tab.Home -> HomeScreen(
                     store = store,
                     invited = invited,
+                    replacing = replacing,
                     needsRelay = needsRelay,
                     message = message,
                     onInvite = onInvite,
@@ -367,10 +416,7 @@ private fun AppRoot(
                 )
                 tab == Tab.Account -> AccountScreen(
                     store = store,
-                    onReplace = {
-                        tab = Tab.Home
-                        onReplaceAccount()
-                    },
+                    onReplace = onReplaceAccount,
                     onLogout = onLogout,
                 )
                 tab == Tab.Relay -> RelayScreen(store = store)
@@ -379,6 +425,8 @@ private fun AppRoot(
                     onTheme = onTheme,
                     onLang = onLang,
                     onCrashReporting = onCrashReporting,
+                    onInvite = onSettingsInvite,
+                    onRelay = onSettingsRelay,
                     onOverlayBack = { overlayBack = it },
                 )
             }
@@ -388,10 +436,27 @@ private fun AppRoot(
 
 @Composable
 private fun RowScope.TabNav(id: Tab, current: Tab, icon: Int, label: Int, onClick: () -> Unit) {
+    val c = DotTheme.colors
     NavigationBarItem(
         selected = current == id,
         onClick = onClick,
         icon = { Icon(painterResource(icon), contentDescription = null) },
-        label = { Text(stringResource(label)) },
+        label = {
+            Text(
+                stringResource(label),
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+            )
+        },
+        colors = NavigationBarItemDefaults.colors(
+            selectedIconColor = c.fg,
+            selectedTextColor = c.fg,
+            // Dock is surface/surface2; pick the next step so the pill still reads.
+            indicatorColor = if (c.isLight) c.surface2 else c.border,
+            unselectedIconColor = c.fgMuted,
+            unselectedTextColor = c.fgMuted,
+            disabledIconColor = c.fgMuted.copy(alpha = 0.38f),
+            disabledTextColor = c.fgMuted.copy(alpha = 0.38f),
+        ),
     )
 }
