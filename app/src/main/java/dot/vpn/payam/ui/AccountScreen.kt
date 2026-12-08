@@ -2,12 +2,16 @@
 
 package dot.vpn.payam.ui
 
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -20,6 +24,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -29,8 +38,11 @@ import dot.vpn.payam.R
 import dot.vpn.payam.Store
 import dot.vpn.payam.accountHasDetails
 import dot.vpn.payam.daysUntil
-import dot.vpn.payam.formatBytes
+import dot.vpn.payam.formatByteAmount
+import dot.vpn.payam.formatQuotaPair
+import dot.vpn.payam.isFreePlan
 import dot.vpn.payam.parseAccount
+import dot.vpn.payam.quotaUsedFraction
 import dot.vpn.payam.ui.theme.DotTheme
 import dot.vpn.payam.ui.theme.DotType
 import kotlinx.coroutines.Dispatchers
@@ -38,9 +50,13 @@ import kotlinx.coroutines.withContext
 import mobile.Mobile
 import java.time.Instant
 
+private const val PREMIUM_URL = "https://dotvpn.org/premium"
+
 @Composable
 fun AccountScreen(store: Store, onReplace: () -> Unit, onLogout: () -> Unit) {
     val c = DotTheme.colors
+    val ctx = LocalContext.current
+    val persian = ctx.resources.configuration.locales[0].language == "fa"
     var account by remember {
         mutableStateOf(store.accountCache?.let { runCatching { parseAccount(it) }.getOrNull() })
     }
@@ -84,29 +100,34 @@ fun AccountScreen(store: Store, onReplace: () -> Unit, onLogout: () -> Unit) {
     val loaded = refreshed
     val hasAccount = accountHasDetails(a)
     val dash = "—"
-
-    val quota = when {
+    val showMeteredQuota = hasAccount && a.quotaLimit > 0
+    val used = (a.quotaLimit - a.quotaRemaining).coerceAtLeast(0)
+    val usageText = when {
         !hasAccount -> dash
         a.quotaLimit <= 0 -> stringResource(R.string.account_unlimited)
-        else -> "${formatBytes(a.quotaRemaining)} / ${formatBytes(a.quotaLimit)}"
+        else -> formatQuotaPair(used, a.quotaLimit, persian)
     }
-    val resetDays = runCatching { Instant.parse(a.quotaReset).epochSecond }.getOrNull()
+    val remainingText = when {
+        !hasAccount -> dash
+        a.quotaLimit <= 0 -> stringResource(R.string.account_unlimited)
+        else -> stringResource(R.string.account_remaining, formatByteAmount(a.quotaRemaining, persian))
+    }
+    val resetText = runCatching { Instant.parse(a.quotaReset).epochSecond }.getOrNull()
         ?.let { daysLeft(it) }
         ?.let { stringResource(R.string.account_reset_in, it) }
-    val ends = if (a.expires > 0) {
-        if (a.expires * 1000 < System.currentTimeMillis()) {
-            stringResource(R.string.account_ended)
-        } else {
-            daysLeft(a.expires)?.let { stringResource(R.string.account_ends_in, it) }
-        }
-    } else {
-        null
+    val planName = a.packageName.trim().ifEmpty { dash }
+    val planValue = when {
+        a.expires > 0 && a.expires * 1000 < System.currentTimeMillis() ->
+            "$planName · ${stringResource(R.string.account_ended)}"
+        a.expires > 0 -> daysLeft(a.expires)?.let { "$planName · ${stringResource(R.string.account_ends_in, it)}" } ?: planName
+        else -> planName
     }
     val devices = when {
         !hasAccount -> dash
         a.maxDevices > 0 -> stringResource(R.string.account_devices_of, a.devicesUsed, a.maxDevices)
         else -> "${a.devicesUsed}/∞"
     }
+    val showUpgrade = hasAccount && isFreePlan(a.packageName)
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -124,15 +145,40 @@ fun AccountScreen(store: Store, onReplace: () -> Unit, onLogout: () -> Unit) {
         DotCard {
             AccountRow(stringResource(R.string.account_name), a.name.trim().ifEmpty { dash })
             DividerLine()
-            AccountRow(stringResource(R.string.account_plan), a.packageName.trim().ifEmpty { dash }, ends)
+            AccountRow(stringResource(R.string.account_plan), planValue)
             DividerLine()
-            AccountRow(stringResource(R.string.account_quota), quota, if (hasAccount) resetDays else null)
+            if (showMeteredQuota) {
+                UsageRow(
+                    label = stringResource(R.string.account_usage),
+                    value = usageText,
+                    fraction = quotaUsedFraction(a.quotaRemaining, a.quotaLimit),
+                )
+                if (resetText != null) {
+                    DividerLine()
+                    AccountRow(stringResource(R.string.account_reset), resetText)
+                }
+            } else {
+                AccountRow(stringResource(R.string.account_quota), remainingText)
+            }
             DividerLine()
             AccountRow(stringResource(R.string.account_devices), devices)
         }
 
-        DotButton(stringResource(R.string.replace_account), onReplace, Modifier.fillMaxWidth())
-        DotOutlinedButton(stringResource(R.string.account_logout), onLogout, Modifier.fillMaxWidth())
+        if (showUpgrade) {
+            DotButton(
+                stringResource(R.string.account_upgrade),
+                onClick = {
+                    runCatching {
+                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PREMIUM_URL)))
+                    }
+                },
+                Modifier.fillMaxWidth(),
+            )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DotOutlinedButton(stringResource(R.string.account_logout), onLogout, Modifier.weight(1f))
+            DotButton(stringResource(R.string.replace_account), onReplace, Modifier.weight(1f))
+        }
 
         Text(
             stringResource(R.string.version_fmt, BuildConfig.VERSION_NAME),
@@ -145,19 +191,60 @@ fun AccountScreen(store: Store, onReplace: () -> Unit, onLogout: () -> Unit) {
 }
 
 @Composable
-private fun AccountRow(label: String, value: String, note: String? = null) {
+private fun AccountRow(label: String, value: String) {
     val c = DotTheme.colors
     Row(
         Modifier.fillMaxWidth().padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.Top,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = c.fgMuted, modifier = Modifier.weight(1f))
-        Column(horizontalAlignment = Alignment.End) {
-            Text(value, style = MaterialTheme.typography.bodyLarge, color = c.fg, textAlign = TextAlign.End)
-            if (!note.isNullOrEmpty()) {
-                Text(note, style = MaterialTheme.typography.bodySmall, color = c.fgMuted, textAlign = TextAlign.End)
-            }
+        Text(value, style = MaterialTheme.typography.bodyLarge, color = c.fg, textAlign = TextAlign.End)
+    }
+}
+
+@Composable
+private fun UsageRow(label: String, value: String, fraction: Float) {
+    val c = DotTheme.colors
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = c.fgMuted, modifier = Modifier.weight(1f))
+        QuotaRing(fraction = fraction, modifier = Modifier.size(28.dp))
+        Text(value, style = MaterialTheme.typography.bodyLarge, color = c.fg, textAlign = TextAlign.End)
+    }
+}
+
+@Composable
+private fun QuotaRing(fraction: Float, modifier: Modifier = Modifier) {
+    val c = DotTheme.colors
+    val sweep = (fraction.coerceIn(0f, 1f) * 360f)
+    Canvas(modifier) {
+        val stroke = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+        val pad = stroke.width / 2f
+        val arcSize = Size(size.width - stroke.width, size.height - stroke.width)
+        val topLeft = Offset(pad, pad)
+        drawArc(
+            color = c.border,
+            startAngle = -90f,
+            sweepAngle = 360f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = stroke,
+        )
+        if (sweep > 0f) {
+            drawArc(
+                color = c.fg,
+                startAngle = -90f,
+                sweepAngle = sweep,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = stroke,
+            )
         }
     }
 }

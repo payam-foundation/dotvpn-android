@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -78,7 +79,7 @@ internal fun AppsSettingsPanel(store: Store, onChanged: () -> Unit, modifier: Mo
             Text(stringResource(R.string.split_intro_body), style = MaterialTheme.typography.bodyMedium, color = c.fgMuted)
         }
 
-        DotCard {
+        DotCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
             ModeOption(
                 selected = mode == SplitMode.ALL,
                 title = stringResource(R.string.split_all),
@@ -101,20 +102,8 @@ internal fun AppsSettingsPanel(store: Store, onChanged: () -> Unit, modifier: Mo
             )
         }
 
-        Text(
-            stringResource(
-                when (mode) {
-                    SplitMode.ALL -> R.string.split_list_all
-                    SplitMode.ONLY -> R.string.split_list_only
-                    SplitMode.EXCEPT -> R.string.split_list_except
-                },
-            ),
-            style = MaterialTheme.typography.bodySmall,
-            color = c.fgMuted,
-        )
-
         if (mode != SplitMode.ALL) {
-            DotField(
+            DotTextField(
                 value = query,
                 onValueChange = { query = it },
                 placeholder = stringResource(R.string.split_search),

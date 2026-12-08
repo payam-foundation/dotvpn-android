@@ -83,8 +83,31 @@ class LogicTest {
         val off = toggleCarrier(emptyList(), "h3")
         assertFalse(carrierEnabled(off, "h3"))
         assertTrue(carrierEnabled(off, "cdnws"))
+        assertFalse(off.isEmpty())
+        val onlyOne = listOf("h3")
+        assertEquals(onlyOne, toggleCarrier(onlyOne, "h3"))
         val back = toggleCarrier(off, "h3")
-        assertTrue(back.isEmpty())
+        assertEquals(SELECTABLE_CARRIERS, back)
+    }
+
+    @Test
+    fun formatsQuotaPairWithSharedUnit() {
+        val text = formatQuotaPair(18_800_000_000L, 20_000_000_000L, persian = false)
+        assertTrue(text.contains("GB"))
+        assertTrue(text.contains("/"))
+        assertEquals(0.06f, quotaUsedFraction(18_800_000_000L, 20_000_000_000L), 0.01f)
+        assertEquals(R.string.failed_timeout, friendlyFailureRes("context deadline exceeded"))
+        assertTrue(isFreePlan("Free"))
+        assertFalse(isFreePlan("premium"))
+    }
+
+    @Test
+    fun daysUntilHandlesPastAndFuture() {
+        val now = 1_700_000_000L
+        assertNull(daysUntil(0, now))
+        assertEquals(-1, daysUntil(now - 86_400, now))
+        assertEquals(0, daysUntil(now + 3_600, now))
+        assertEquals(2, daysUntil(now + 2 * 86_400 + 10, now))
     }
 
     @Test
@@ -175,6 +198,11 @@ class LogicTest {
         assertTrue(m.text.contains("K7MQ2XAB") && m.text.contains("ARMOR"))
         assertEquals("r-K7MQ2XAB.dat", reportFileName("K7MQ2XAB"))
         assertFalse(reportMail("K7MQ2XAB", "x".repeat(70_000)).text.contains("xxxx"))
+    }
+
+    @Test
+    fun formatsByteAmount() {
+        assertTrue(formatByteAmount(18_800_000_000L, persian = false).contains("GB"))
     }
 
     @Test

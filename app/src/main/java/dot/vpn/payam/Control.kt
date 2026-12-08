@@ -201,15 +201,26 @@ fun parseProbes(json: String): List<ServerProbe> {
     }
 }
 
-fun carrierEnabled(carriers: List<String>, kind: String): Boolean =
-    carriers.isEmpty() || kind in carriers
+/** Empty stored list means “all on”; materialize so the UI never shows empty=auto. */
+private fun effectiveCarriers(carriers: List<String>): List<String> =
+    if (carriers.isEmpty()) SELECTABLE_CARRIERS else SELECTABLE_CARRIERS.filter { it in carriers }
 
-/** Toggle like desktop: empty means all on; toggling off one materializes the rest. */
+fun carrierEnabled(carriers: List<String>, kind: String): Boolean =
+    kind in effectiveCarriers(carriers)
+
+/**
+ * Toggle a protocol chip. Empty storage is treated as all-on; the result is always an
+ * explicit non-empty list so the last chip cannot be cleared.
+ */
 fun toggleCarrier(carriers: List<String>, kind: String): List<String> {
-    val cur = if (carriers.isEmpty()) SELECTABLE_CARRIERS.toMutableSet() else carriers.toMutableSet()
-    if (kind in cur) cur.remove(kind) else cur.add(kind)
-    val next = SELECTABLE_CARRIERS.filter { it in cur }
-    return if (next.size == SELECTABLE_CARRIERS.size) emptyList() else next
+    val cur = effectiveCarriers(carriers).toMutableSet()
+    if (kind in cur) {
+        if (cur.size <= 1) return effectiveCarriers(carriers)
+        cur.remove(kind)
+    } else {
+        cur.add(kind)
+    }
+    return SELECTABLE_CARRIERS.filter { it in cur }
 }
 
 /** True when [link] is safe to open from an ad (http/https only). */
@@ -218,15 +229,71 @@ fun isSafeAdLink(link: String): Boolean {
     return u.startsWith("https://") || u.startsWith("http://")
 }
 
-fun formatBytes(n: Long): String {
-    if (n < 1024) return "$n B"
-    val kb = n / 1024.0
-    if (kb < 1024) return String.format("%.1f KB", kb)
-    val mb = kb / 1024.0
-    if (mb < 1024) return String.format("%.1f MB", mb)
-    val gb = mb / 1024.0
-    if (gb < 1024) return String.format("%.1f GB", gb)
-    return String.format("%.1f TB", gb / 1024.0)
+private enum class ByteUnit(val div: Double) {
+    B(1.0), KB(1024.0), MB(1024.0 * 1024), GB(1024.0 * 1024 * 1024), TB(1024.0 * 1024 * 1024 * 1024),
+}
+
+private fun pickByteUnit(n: Long): ByteUnit = when {
+    n < 1024 -> ByteUnit.B
+    n < 1024L * 1024 -> ByteUnit.KB
+    n < 1024L * 1024 * 1024 -> ByteUnit.MB
+    n < 1024L * 1024 * 1024 * 1024 -> ByteUnit.GB
+    else -> ByteUnit.TB
+}
+
+private fun ByteUnit.label(persian: Boolean): String = when (this) {
+    ByteUnit.B -> if (persian) "بایت" else "B"
+    ByteUnit.KB -> if (persian) "کیلوبایت" else "KB"
+    ByteUnit.MB -> if (persian) "مگابایت" else "MB"
+    ByteUnit.GB -> if (persian) "گیگابایت" else "GB"
+    ByteUnit.TB -> if (persian) "ترابایت" else "TB"
+}
+
+private fun byteNumberFormat(persian: Boolean) = java.text.NumberFormat.getNumberInstance(
+    if (persian) java.util.Locale.forLanguageTag("fa") else java.util.Locale.US,
+).apply {
+    maximumFractionDigits = 1
+    minimumFractionDigits = 0
+}
+
+/** Amount with a unit chosen for [n], e.g. "18.8 GB". */
+fun formatByteAmount(n: Long, persian: Boolean = false): String {
+    val unit = pickByteUnit(n.coerceAtLeast(0))
+    val nf = byteNumberFormat(persian)
+    return "${nf.format(n.coerceAtLeast(0) / unit.div)} ${unit.label(persian)}"
+}
+
+/** Two amounts with one shared unit, e.g. "1.2 / 20 GB". */
+fun formatQuotaPair(usedOrRemaining: Long, limit: Long, persian: Boolean = false): String {
+    val unit = pickByteUnit(maxOf(usedOrRemaining, limit).coerceAtLeast(0))
+    val nf = byteNumberFormat(persian)
+    val a = usedOrRemaining.coerceAtLeast(0) / unit.div
+    val l = limit.coerceAtLeast(0) / unit.div
+    return "${nf.format(a)} / ${nf.format(l)} ${unit.label(persian)}"
+}
+
+/** Fraction of quota consumed (0..1). */
+fun quotaUsedFraction(remaining: Long, limit: Long): Float {
+    if (limit <= 0) return 0f
+    val used = (limit - remaining).coerceIn(0, limit)
+    return used.toFloat() / limit.toFloat()
+}
+
+/** Map raw tunnel/control errors to a short user-facing string resource. */
+fun friendlyFailureRes(reason: String?): Int {
+    val r = reason.orEmpty().lowercase()
+    return when {
+        "timeout" in r || "deadline exceeded" in r || "timed out" in r -> R.string.failed_timeout
+        "ctrl.dotvpn" in r || "control" in r && ("unreachable" in r || "failed to connect" in r || "connection refused" in r) ->
+            R.string.failed_control
+        "network" in r || "unreachable" in r || "no route" in r -> R.string.failed_network
+        else -> R.string.failed_generic
+    }
+}
+
+fun isFreePlan(packageName: String): Boolean {
+    val p = packageName.trim().lowercase()
+    return p.isEmpty() || p == "free" || p == "basic"
 }
 
 fun daysUntil(unixSec: Long, nowSec: Long = System.currentTimeMillis() / 1000): Int? {

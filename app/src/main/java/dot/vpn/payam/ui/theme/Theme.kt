@@ -13,7 +13,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 /**
  * Wrap the app in this. Material slots are mapped so stock components follow
  * the Signal kit: primary is ink (buttons are black or white, never lime).
- * Read brand-only colours with DotTheme.colors.signal etc.
+ * Container roles use neutrals so NavigationBar / chips never pull Material’s
+ * default purple. Read brand-only colours with DotTheme.colors.signal etc.
  */
 @Composable
 fun DotVpnTheme(
@@ -24,20 +25,30 @@ fun DotVpnTheme(
     val c = if (darkTheme) DarkDotColors else LightDotColors
     val scheme = if (darkTheme) darkColorScheme(
         primary = c.fg, onPrimary = c.bg,
+        primaryContainer = c.surface2, onPrimaryContainer = c.fg,
         secondary = c.fgMuted, onSecondary = c.bg,
+        secondaryContainer = c.surface2, onSecondaryContainer = c.fg,
+        tertiary = c.fgMuted, onTertiary = c.bg,
+        tertiaryContainer = c.surface2, onTertiaryContainer = c.fg,
         background = c.bg, onBackground = c.fg,
         surface = c.bg, onSurface = c.fg,
         surfaceVariant = c.surface2, onSurfaceVariant = c.fgMuted,
         outline = c.border, outlineVariant = c.border,
         error = c.danger, onError = c.bg,
+        errorContainer = c.surface2, onErrorContainer = c.danger,
     ) else lightColorScheme(
         primary = c.fg, onPrimary = c.bg,
+        primaryContainer = c.surface2, onPrimaryContainer = c.fg,
         secondary = c.fgMuted, onSecondary = c.bg,
+        secondaryContainer = c.surface2, onSecondaryContainer = c.fg,
+        tertiary = c.fgMuted, onTertiary = c.bg,
+        tertiaryContainer = c.surface2, onTertiaryContainer = c.fg,
         background = c.bg, onBackground = c.fg,
         surface = c.bg, onSurface = c.fg,
         surfaceVariant = c.surface2, onSurfaceVariant = c.fgMuted,
         outline = c.border, outlineVariant = c.border,
         error = c.danger, onError = c.bg,
+        errorContainer = c.surface2, onErrorContainer = c.danger,
     )
     CompositionLocalProvider(LocalDotColors provides c) {
         MaterialTheme(colorScheme = scheme, typography = dotTypography(persian), content = content)

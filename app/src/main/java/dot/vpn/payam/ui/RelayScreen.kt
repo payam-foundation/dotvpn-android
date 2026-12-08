@@ -4,22 +4,31 @@ package dot.vpn.payam.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -27,7 +36,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dot.vpn.payam.AdInfo
 import dot.vpn.payam.DotvpnService
@@ -85,14 +96,34 @@ fun RelayScreen(store: Store) {
         }
     }
 
-    fun remove(id: String) {
-        scope.launch {
-            val cfg = store.config ?: return@launch
-            val next = withContext(Dispatchers.IO) { runCatching { Mobile.removeRelay(cfg, id) }.getOrNull() }
-                ?: return@launch
-            store.config = next
-            reload()
+    /** Returns false when the relay could not be removed server-side (list is restored). */
+    suspend fun remove(id: String): Boolean {
+        val prev = relays
+        relays = relays.filter { it.id != id }
+        val cfg = store.config
+        if (cfg == null) {
+            relays = prev
+            return false
         }
+        val next = withContext(Dispatchers.IO) { runCatching { Mobile.removeRelay(cfg, id) }.getOrNull() }
+        if (next == null) {
+            relays = prev
+            return false
+        }
+        store.config = next
+        reload()
+        return true
+    }
+
+    suspend fun restore(r: RelayInfo) {
+        val link = r.invite.ifBlank { r.id }
+        if (link.isBlank()) return
+        if (relays.none { it.id == r.id }) relays = relays + r
+        val cfg = store.config ?: return
+        val next = withContext(Dispatchers.IO) { runCatching { Mobile.addRelay(cfg, link) }.getOrNull() }
+            ?: return
+        store.config = next
+        reload()
     }
 
     fun copy(r: RelayInfo) {
@@ -121,6 +152,8 @@ fun RelayScreen(store: Store) {
 
     val catalog = remember(relays) { relays.catalogRelays() }
     val mine = remember(relays) { relays.privateRelays() }
+    val sheetSnackbar = remember { SnackbarHostState() }
+    val undoLabel = stringResource(R.string.action_undo)
 
     Column(Modifier.fillMaxSize()) {
         Column(
@@ -161,6 +194,40 @@ fun RelayScreen(store: Store) {
             if (invalid) {
                 Text(stringResource(R.string.relay_bad), style = MaterialTheme.typography.bodyMedium, color = c.danger)
             }
+
+            DotRow(
+                onClick = {
+                    runCatching {
+                        ctx.startActivity(
+                            android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse("https://dotvpn.org/relay"),
+                            ),
+                        )
+                    }
+                },
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_relay),
+                    contentDescription = null,
+                    modifier = Modifier.size(22.dp),
+                    tint = c.fg,
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        stringResource(R.string.relay_web_title),
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 1,
+                    )
+                    Text(
+                        stringResource(R.string.relay_web_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.fgMuted,
+                        maxLines = 2,
+                    )
+                }
+                DotChevron()
+            }
         }
 
         relayAd?.let {
@@ -181,32 +248,72 @@ fun RelayScreen(store: Store) {
             title = stringResource(if (isPrivate) R.string.relay_private else R.string.relay_ours),
             onDismiss = { sheet = null },
         ) {
-            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
-                if (list.isEmpty()) {
-                    Text(
-                        stringResource(if (isPrivate) R.string.relay_private_empty else R.string.relay_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = c.fgMuted,
-                        modifier = Modifier.padding(vertical = 12.dp),
-                    )
+            Box {
+                Column(
+                    Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (list.isEmpty()) {
+                        EmptyPanel(
+                            title = stringResource(
+                                if (isPrivate) R.string.relay_private_empty else R.string.relay_empty,
+                            ),
+                        )
+                    } else {
+                        list.forEach { r ->
+                            key(r.id) {
+                                if (isPrivate) {
+                                    val label = r.name.ifEmpty { r.id }
+                                    SwipeDeleteRow(
+                                        onRemoved = {
+                                            scope.launch {
+                                                if (!remove(r.id)) return@launch
+                                                val result = sheetSnackbar.showSnackbar(
+                                                    message = ctx.getString(R.string.item_removed, label),
+                                                    actionLabel = undoLabel,
+                                                    duration = SnackbarDuration.Short,
+                                                )
+                                                if (result == SnackbarResult.ActionPerformed) {
+                                                    restore(r)
+                                                }
+                                            }
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                    ) {
+                                        RelayRow(
+                                            r = r,
+                                            isPrivate = true,
+                                            copied = copied == r.id,
+                                            onCopy = { copy(r) },
+                                        )
+                                    }
+                                } else {
+                                    DotCard(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
+                                        RelayRow(
+                                            r = r,
+                                            isPrivate = false,
+                                            copied = false,
+                                            onCopy = {},
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-                list.forEachIndexed { i, r ->
-                    if (i > 0) DividerLine()
-                    RelayRow(
-                        r = r,
-                        isPrivate = isPrivate,
-                        copied = copied == r.id,
-                        onCopy = { copy(r) },
-                        onRemove = { remove(r.id) },
-                    )
-                }
+                SnackbarHost(
+                    hostState = sheetSnackbar,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(8.dp),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun RelayRow(r: RelayInfo, isPrivate: Boolean, copied: Boolean, onCopy: () -> Unit, onRemove: () -> Unit) {
+private fun RelayRow(r: RelayInfo, isPrivate: Boolean, copied: Boolean, onCopy: () -> Unit) {
     val c = DotTheme.colors
     val ok = r.health == "ok"
     val badge = when {
@@ -214,29 +321,36 @@ private fun RelayRow(r: RelayInfo, isPrivate: Boolean, copied: Boolean, onCopy: 
         r.tier != "system" -> stringResource(R.string.relay_label_donated)
         else -> null
     }
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Flag(r.country)
-            Column(Modifier.weight(1f)) {
-                Text(r.name.ifEmpty { r.id }, style = MaterialTheme.typography.bodyLarge)
-                if (badge != null) {
-                    Text(badge, style = MaterialTheme.typography.bodySmall, color = c.fgMuted)
-                }
-            }
-            StatusPill(
-                stringResource(if (ok) R.string.relay_label_good else R.string.relay_label_failed),
-                if (ok) PillTone.Ok else PillTone.Bad,
-            )
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Flag(r.country)
+        Text(
+            r.name.ifEmpty { r.id },
+            style = MaterialTheme.typography.bodyLarge,
+            color = c.fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (badge != null) {
+            StatusPill(badge, PillTone.Neutral)
         }
-        if (isPrivate) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                if (r.invite.isNotEmpty()) {
-                    TextButton(onClick = onCopy) {
-                        Text(stringResource(if (copied) R.string.action_copied else R.string.action_copy))
-                    }
-                }
-                TextButton(onClick = onRemove) { Text(stringResource(R.string.action_remove)) }
-            }
+        StatusPill(
+            stringResource(if (ok) R.string.relay_label_good else R.string.relay_label_failed),
+            if (ok) PillTone.Ok else PillTone.Bad,
+        )
+        if (isPrivate && r.invite.isNotEmpty()) {
+            Text(
+                stringResource(if (copied) R.string.action_copied else R.string.action_copy),
+                style = MaterialTheme.typography.labelLarge,
+                color = c.fgMuted,
+                modifier = Modifier
+                    .clickable(onClick = onCopy)
+                    .padding(start = 4.dp, top = 6.dp, bottom = 6.dp),
+            )
         }
     }
 }

@@ -2,8 +2,10 @@
 
 package dot.vpn.payam
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import androidx.core.content.FileProvider
@@ -47,11 +49,43 @@ fun writeReport(ctx: Context, id: String, blob: ByteArray): Uri {
     return FileProvider.getUriForFile(ctx, "${ctx.packageName}.reports", f)
 }
 
-fun reportIntent(mail: ReportMail, file: Uri): Intent = Intent(Intent.ACTION_SEND).apply {
-    type = "message/rfc822"
-    putExtra(Intent.EXTRA_EMAIL, arrayOf(mail.to))
-    putExtra(Intent.EXTRA_SUBJECT, mail.subject)
-    putExtra(Intent.EXTRA_TEXT, mail.text)
-    putExtra(Intent.EXTRA_STREAM, file)
-    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+/** True when at least one installed app handles mailto:. */
+fun hasMailApp(ctx: Context): Boolean = mailActivities(ctx).isNotEmpty()
+
+private fun mailActivities(ctx: Context) =
+    ctx.packageManager.queryIntentActivities(
+        Intent(Intent.ACTION_SENDTO).setData(Uri.parse("mailto:")),
+        PackageManager.MATCH_DEFAULT_ONLY,
+    )
+
+/**
+ * Email-only send: resolve mailto handlers, then hand each a SEND with the attachment.
+ * Avoids the mailto selector trick (breaks with "No apps can perform this action" on many builds)
+ * and keeps Telegram / generic share targets out of the chooser.
+ */
+fun reportIntent(ctx: Context, mail: ReportMail, file: Uri): Intent {
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "message/rfc822"
+        putExtra(Intent.EXTRA_EMAIL, arrayOf(mail.to))
+        putExtra(Intent.EXTRA_SUBJECT, mail.subject)
+        putExtra(Intent.EXTRA_TEXT, mail.text)
+        putExtra(Intent.EXTRA_STREAM, file)
+        clipData = ClipData.newUri(ctx.contentResolver, "report", file)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    val targeted = mailActivities(ctx).map { ri ->
+        val pkg = ri.activityInfo.packageName
+        ctx.grantUriPermission(pkg, file, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        Intent(send).apply {
+            setPackage(pkg)
+            setClassName(pkg, ri.activityInfo.name)
+        }
+    }
+    return when {
+        targeted.isEmpty() -> Intent.createChooser(send, null)
+        targeted.size == 1 -> targeted[0]
+        else -> Intent.createChooser(targeted[0], null).apply {
+            putExtra(Intent.EXTRA_INITIAL_INTENTS, targeted.drop(1).toTypedArray())
+        }
+    }
 }
