@@ -22,6 +22,7 @@ Beta. A live smoke test on an arm64 API 34 emulator passes (TCP and UDP through 
 - Invite import by `dv://` link, QR scan or paste.
 - Per-app split tunnelling.
 - Kill switch through the system's Always-on VPN with "Block connections without VPN".
+- **Network test** in Settings: disconnects Dot VPN (refuses while Always-on is live), runs ISP-path probes via `Mobile.runNetcheck`, seals `kind=netcheck`, queues upload or email fallback.
 - UDP (QUIC, STUN, other resolvers) rides the tunnel when the node advertises it.
 - No analytics. Crash reporting is opt-in only (off by default; Sentry `dv-android`). Go logs warnings only and persists nothing.
 

@@ -20,6 +20,9 @@ import dot.vpn.payam.Store
  *
  * Modern Android hides Settings.Secure.ALWAYS_ON_VPN_APP from third-party apps.
  * The reliable signal is [VpnService.isAlwaysOn], cached after each sample.
+ *
+ * Sticky cache can stay true after the user turns Always-on off (OEM quirk).
+ * Prefer [alwaysOnVpnLive] for path-critical checks such as network test.
  */
 fun alwaysOnVpnStatus(ctx: Context): Boolean? {
     // True from the live service is authoritative; false only after Connected.
@@ -44,6 +47,24 @@ fun alwaysOnVpnStatus(ctx: Context): Boolean? {
         return on
     }
     return DotvpnService.alwaysOn.value
+}
+
+/**
+ * Authoritative Always-on for ISP-path work. Never trusts the sticky cache:
+ * unknown/unavailable reads as off so we do not block a real ISP test.
+ */
+fun alwaysOnVpnLive(ctx: Context): Boolean {
+    DotvpnService.alwaysOnFromService()?.let { return it }
+    vpnManagerPackage(ctx)?.let { pkg ->
+        val on = pkg == ctx.packageName
+        Store(ctx).alwaysOnCached = on
+        return on
+    }
+    secureAlwaysOn(ctx)?.let { on ->
+        Store(ctx).alwaysOnCached = on
+        return on
+    }
+    return false
 }
 
 /**

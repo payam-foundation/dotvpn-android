@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.res.Resources
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -123,6 +124,7 @@ fun SettingsScreen(
     var lang by remember { mutableStateOf(store.langPref) }
     var crashOn by remember { mutableStateOf(store.crashReporting) }
     var reportOpen by remember { mutableStateOf(false) }
+    var netcheckOpen by remember { mutableStateOf(false) }
     var dnsDraft by remember { mutableStateOf("") }
     var bypassDraft by remember { mutableStateOf("") }
     var bypassQuery by remember { mutableStateOf("") }
@@ -162,6 +164,12 @@ fun SettingsScreen(
     LaunchedEffect(alwaysOnFlow, vpn) {
         alwaysOn = alwaysOnVpnStatus(ctx)
     }
+
+    DisposableEffect(netcheckOpen) {
+        if (netcheckOpen) onOverlayBack { netcheckOpen = false } else onOverlayBack(null)
+        onDispose { onOverlayBack(null) }
+    }
+    BackHandler(enabled = netcheckOpen) { netcheckOpen = false }
 
     fun markPending() {
         if (vpn !is VpnState.Off) pending = true
@@ -280,6 +288,13 @@ fun SettingsScreen(
     }
     val snackbarHostState = remember { SnackbarHostState() }
     val undoLabel = stringResource(R.string.action_undo)
+
+    if (netcheckOpen) {
+        Column(Modifier.fillMaxSize().padding(20.dp)) {
+            NetworkTestPage(store = store)
+        }
+        return
+    }
 
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -453,6 +468,9 @@ fun SettingsScreen(
                                         .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName),
                                 )
                             }
+                        }
+                        LinkRow(stringResource(R.string.netcheck_title), stringResource(R.string.netcheck_entry_hint)) {
+                            netcheckOpen = true
                         }
                         LinkRow(stringResource(R.string.report_title), stringResource(R.string.report_entry_hint)) {
                             reportOpen = true
