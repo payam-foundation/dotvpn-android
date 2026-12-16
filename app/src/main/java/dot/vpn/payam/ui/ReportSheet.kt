@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import dot.vpn.payam.R
 import dot.vpn.payam.REPORT_ADDRESS
+import dot.vpn.payam.Store
 import dot.vpn.payam.hasMailApp
 import dot.vpn.payam.reportFileName
 import dot.vpn.payam.reportIntent
@@ -77,7 +78,15 @@ fun ReportSheet(onDismiss: () -> Unit) {
     fun build(then: (Report) -> Unit) {
         failed = false
         scope.launch {
-            runCatching { withContext(Dispatchers.IO) { Mobile.buildReport(reportMeta(), window.toLong(), note, false) } }
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val store = Store(ctx)
+                    val r = Mobile.buildReport(reportMeta(), window.toLong(), note, false, store.dataDir)
+                    val cfg = store.config
+                    if (cfg != null) runCatching { Mobile.flushReportQueue(cfg, store.dataDir) }
+                    r
+                }
+            }
                 .onSuccess(then)
                 .onFailure { failed = true }
         }

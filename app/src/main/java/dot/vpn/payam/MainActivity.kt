@@ -421,6 +421,16 @@ private fun AppRoot(
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     var overlayBack by remember { mutableStateOf<(() -> Unit)?>(null) }
 
+    fun selectTab(next: Tab) {
+        if (replacing) onCancelReplace()
+        // Reselecting Settings closes in-page overlays (network test) the way
+        // desktop clears netcheck when the Settings tab is tapped again.
+        if (next == Tab.Settings && tab == Tab.Settings) {
+            overlayBack?.invoke()
+        }
+        tab = next
+    }
+
     BackHandler(enabled = overlayBack != null || replacing || (invited && tab != Tab.Home)) {
         val dismiss = overlayBack
         when {
@@ -433,7 +443,8 @@ private fun AppRoot(
 
     Scaffold(
         bottomBar = {
-            if (invited && !replacing) {
+            // Keep the dock during account replace so it matches invite/netcheck.
+            if (invited) {
                 val c = DotTheme.colors
                 // Lifted surface + hairline top edge so the dock reads apart from page bg.
                 val dock = if (c.isLight) c.surface else c.surface2
@@ -450,10 +461,10 @@ private fun AppRoot(
                         tonalElevation = 0.dp,
                         windowInsets = NavigationBarDefaults.windowInsets,
                     ) {
-                        TabNav(Tab.Home, tab, R.drawable.ic_power, R.string.tab_home) { tab = Tab.Home }
-                        TabNav(Tab.Account, tab, R.drawable.ic_account, R.string.tab_account) { tab = Tab.Account }
-                        TabNav(Tab.Relay, tab, R.drawable.ic_relay, R.string.tab_relay) { tab = Tab.Relay }
-                        TabNav(Tab.Settings, tab, R.drawable.ic_settings, R.string.tab_settings) { tab = Tab.Settings }
+                        TabNav(Tab.Home, tab, R.drawable.ic_power, R.string.tab_home) { selectTab(Tab.Home) }
+                        TabNav(Tab.Account, tab, R.drawable.ic_account, R.string.tab_account) { selectTab(Tab.Account) }
+                        TabNav(Tab.Relay, tab, R.drawable.ic_relay, R.string.tab_relay) { selectTab(Tab.Relay) }
+                        TabNav(Tab.Settings, tab, R.drawable.ic_settings, R.string.tab_settings) { selectTab(Tab.Settings) }
                     }
                 }
             }
@@ -461,10 +472,24 @@ private fun AppRoot(
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
             when {
-                replacing || !invited || tab == Tab.Home -> HomeScreen(
+                replacing -> HomeScreen(
                     store = store,
                     invited = invited,
-                    replacing = replacing,
+                    replacing = true,
+                    needsRelay = needsRelay,
+                    message = message,
+                    onInvite = onInvite,
+                    onRelay = onRelay,
+                    onHomeAdIssuer = { issuer, relayId ->
+                        store.homeAdIssuer = issuer
+                        store.homeAdRelayId = relayId
+                    },
+                    onOverlayBack = { overlayBack = it },
+                )
+                !invited || tab == Tab.Home -> HomeScreen(
+                    store = store,
+                    invited = invited,
+                    replacing = false,
                     needsRelay = needsRelay,
                     message = message,
                     onInvite = onInvite,
@@ -477,7 +502,10 @@ private fun AppRoot(
                 )
                 tab == Tab.Account -> AccountScreen(
                     store = store,
-                    onReplace = onReplaceAccount,
+                    onReplace = {
+                        tab = Tab.Home
+                        onReplaceAccount()
+                    },
                     onLogout = onLogout,
                 )
                 tab == Tab.Relay -> RelayScreen(store = store)

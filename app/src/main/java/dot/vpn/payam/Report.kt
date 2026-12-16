@@ -41,8 +41,11 @@ fun sweepReports(ctx: Context) {
     reportDir(ctx).listFiles()?.forEach { it.delete() }
 }
 
+private val reportIdRe = Regex("^[2-9A-HJ-NP-Z]{8}$")
+
 /** Writes the sealed blob to cache and returns its content URI. */
 fun writeReport(ctx: Context, id: String, blob: ByteArray): Uri {
+    require(reportIdRe.matches(id)) { "bad report id" }
     val dir = reportDir(ctx).apply { mkdirs() }
     val f = File(dir, reportFileName(id))
     f.writeBytes(blob)
