@@ -5,7 +5,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val appVersion = "0.7.0" // x-release-please-version
+val appVersion = "0.8.0" // x-release-please-version
 
 android {
     namespace = "dot.vpn.payam"
