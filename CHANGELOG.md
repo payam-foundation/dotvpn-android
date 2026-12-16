@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/payam-foundation/dotvpn-android/compare/v0.7.0...v0.8.0) (2026-12-16)
+
+
+### Added
+
+* Network test (netcheck) UI ([#48](https://github.com/payam-foundation/dotvpn-android/issues/48)) ([fce0e11](https://github.com/payam-foundation/dotvpn-android/commit/fce0e11af0f2c0fb74f85adbf1b2ad006c05f11c))
+
 ## [0.7.0](https://github.com/payam-foundation/dotvpn-android/compare/v0.6.0...v0.7.0) (2026-12-08)
 
 
